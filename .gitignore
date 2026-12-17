@@ -1,0 +1,19 @@
+# 비밀값
+.env
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+*.egg-info/
+.pytest_cache/
+
+# 시뮬레이터 생성물 (OSM 캐시, 도로망, 출력)
+simulator/data/
+simulator/cache/
+
+# 에디터/OS
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db
