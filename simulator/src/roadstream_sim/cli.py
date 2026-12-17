@@ -67,6 +67,7 @@ def cmd_build_network(args) -> int:
 
 def cmd_run(args) -> int:
     from roadstream_sim.engine import Simulation
+    from roadstream_sim.gps.noise import GpsNoiseModel
     from roadstream_sim.network.model import RoadNetwork
     from roadstream_sim.sink import JsonlSink, make_gps_sink
 
@@ -79,13 +80,8 @@ def cmd_run(args) -> int:
         cfg.simulation.minutes, cfg.noise.preset, cfg.simulation.seed,
     )
 
-    noise_factory = None
-    try:
-        from roadstream_sim.gps.noise import GpsNoiseModel
-
-        noise_factory = lambda rng: GpsNoiseModel(noise_params, rng, cfg.simulation.tick_s)  # noqa: E731
-    except ImportError:
-        pass
+    def noise_factory(rng):
+        return GpsNoiseModel(noise_params, rng, cfg.simulation.tick_s)
 
     out_dir = Path(cfg.output.dir)
     out_dir.mkdir(parents=True, exist_ok=True)
