@@ -42,7 +42,7 @@ start data\output\map.html
 |---|---|---|
 | `--vehicles` | `--vehicles 300` | 차량 수 |
 | `--minutes` | `--minutes 10` | 출력 구간 길이(분) |
-| `--start` | `--start 2026-12-17T18:00:00+09:00` | 시작 시각 (퇴근 정체 보기) |
+| `--start` | `--start 2026-12-17T18:00:00+09:00` | 시작 시각 (퇴근 정체 보기). `now` 는 현재 시각 |
 | `--noise` | `--noise high` | 노이즈 프리셋 `none / low / default / high` |
 | `--seed` | `--seed 7` | 난수 seed. 같으면 결과가 완전히 같다 |
 | `--sink` | `--sink stdout` | 출력부 `jsonl / stdout / http` |
@@ -50,6 +50,38 @@ start data\output\map.html
 | `--out-dir` | `--out-dir data/output_high` | 출력 폴더 (`render --out-dir` 로 같은 폴더 지정) |
 
 공통 옵션: `--config 다른설정.yaml`, `-v`(디버그 로그). 예: `python -m roadstream_sim --config my.yaml run`
+
+### 수집기로 보내기 (2주차)
+
+수집기(`collector/`)가 떠 있어야 한다. API 키는 저장소 루트 `.env` 의 `COLLECTOR_API_KEY` 를 자동으로 읽는다
+(환경변수가 있으면 그쪽이 우선). 키를 설정 파일이나 명령줄에 쓰지 않는다.
+
+```powershell
+# 방법 1) 실시간 생성하며 전송 — 1틱마다 1초 대기, ts 가 '지금'이어야 수집기가 받는다
+.\.venv\Scripts\python -m roadstream_sim run --sink http --mode realtime --start now --minutes 5
+
+# 방법 2) 만들어 둔 gps.jsonl 다시 보내기 — 같은 입력을 반복할 수 있어 부하 측정·비교에 쓴다
+.\.venv\Scripts\python -m roadstream_sim replay --speed 1        # 원래 속도
+.\.venv\Scripts\python -m roadstream_sim replay --speed 10       # 10배속
+.\.venv\Scripts\python -m roadstream_sim replay --speed max --batch-size 500   # 최대 처리량
+```
+
+`replay` 는 끝나면 전송 건수, 수락/거부(사유별), 재시도 횟수, 요청 응답시간 p50/p95/p99, 초당 처리량을 JSON 으로 출력한다.
+
+| 옵션 | 기본 | 설명 |
+|---|---|---|
+| `--speed` | 1 | 배속 `1, 10 …` 또는 `max`(대기 없음) |
+| `--batch-size` | 100 | 요청당 레코드 수 (최대 1000) |
+| `--retime` | auto | ts 다시 쓰기. `shift`: 첫 레코드를 지금으로 평행이동 / `now`: 보내는 순간 기준(지연 정도만 유지) / `none` / `auto`: 1배속이면 shift, 아니면 now |
+| `--limit` | - | 앞에서 N줄만 |
+| `--file`, `--url` | 설정값 | 보낼 파일, 수집 API 주소 |
+
+ts 를 다시 쓰는 이유: 수집기는 수신 시각보다 1시간 넘게 과거이거나 60초 넘게 미래인 ts 를 거부한다.
+파일의 원래 시각(예: 07:00)을 그대로 보내면 모두 `TOO_OLD` 가 된다.
+gps.jsonl 의 줄 순서가 곧 도착 순서라서, 지연 도착(순서 뒤바뀜)은 replay 에서도 그대로 재현된다.
+
+전송 규칙: 503·429·연결 실패는 `Retry-After`(없으면 지수 백오프)만큼 기다렸다가 **같은 배치를** 재시도하고,
+400·401·413 은 다시 보내도 같으므로 바로 멈춘다. 재시도로 생기는 중복은 하류에서 `(vehicle_id, ts)` 로 제거한다.
 
 테스트:
 
@@ -126,6 +158,8 @@ start data\output\map.html
 | | `overrides` | {} | 프리셋 위에 개별 값 덮어쓰기 |
 | output | `sink` | jsonl | `jsonl / stdout / http` |
 | | `http_url` / `http_batch_size` | localhost:8080/api/v1/gps / 100 | `http` 일 때 (2주차 수집기) |
+| | `http_api_key_env` | COLLECTOR_API_KEY | API 키를 읽을 환경변수 이름 (없으면 루트 `.env`) |
+| | `http_timeout_s` / `http_retries` | 10 / 5 | 요청 시간 제한, 재시도 횟수 |
 | render | `sample_vehicles` | 10 | 지도에 궤적을 그릴 차량 수 |
 
 ### 정체 규칙
@@ -168,7 +202,9 @@ src/roadstream_sim/
 ├─ vehicle/trip.py      출발지·목적지, 최단경로
 ├─ vehicle/motion.py    1초 단위 이동, 가감속, 신호 대기
 ├─ gps/noise.py         GPS 관측 노이즈
-├─ sink/                출력부 (jsonl, stdout, http)
+├─ sink/                출력부 (jsonl, stdout, http: 배치·재시도·API 키)
+├─ replay.py            gps.jsonl → 수집기 재전송 (배속, ts 다시 쓰기)
+├─ env.py               비밀값 읽기 (환경변수 → 루트 .env)
 ├─ engine.py            시뮬레이션 루프, 지연 도착 처리
 └─ render.py            HTML 지도
 ```

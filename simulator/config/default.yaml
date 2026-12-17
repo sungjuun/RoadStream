@@ -76,7 +76,10 @@ output:
   dir: data/output
   sink: jsonl                     # jsonl | stdout | http
   http_url: "http://localhost:8080/api/v1/gps"   # sink: http 일 때 (2주차 수집기)
-  http_batch_size: 100
+  http_batch_size: 100            # 최대 1000 (수집기 max-batch-size)
+  http_api_key_env: COLLECTOR_API_KEY   # 키 값은 여기 쓰지 않는다. 환경변수 또는 루트 .env 에서 읽음
+  http_timeout_s: 10
+  http_retries: 5                 # 503/429/연결 실패 시 재시도 (Retry-After 준수)
 
 render:
   sample_vehicles: 10             # 지도에 궤적을 그릴 차량 수

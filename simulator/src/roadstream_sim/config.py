@@ -194,7 +194,10 @@ class OutputConfig(BaseModel):
     dir: Path = Path("data/output")
     sink: Literal["jsonl", "stdout", "http"] = "jsonl"
     http_url: str = "http://localhost:8080/api/v1/gps"
-    http_batch_size: int = Field(100, ge=1)
+    http_batch_size: int = Field(100, ge=1, le=1000)  # 수집기 max-batch-size(1000) 이하
+    http_api_key_env: str = Field("COLLECTOR_API_KEY", description="API 키를 읽을 환경변수 이름 (없으면 루트 .env)")
+    http_timeout_s: float = Field(10.0, gt=0)
+    http_retries: int = Field(5, ge=0)
 
 
 class RenderConfig(BaseModel):
