@@ -1,0 +1,83 @@
+# RoadStream 시뮬레이터 기본 설정
+# 경로(dir 등)는 simulator/ 폴더 기준 상대경로. 모든 항목은 생략하면 코드 기본값을 쓴다.
+
+network:
+  place: "Mapo-gu, Seoul, South Korea"
+  # 포함할 OSM 도로 등급. 주거지 도로까지 넣으려면 residential 을 추가한다
+  # (링크 수가 크게 늘어 차량 100대로는 링크당 표본이 부족해진다).
+  highway_include:
+    [motorway, trunk, primary, secondary, tertiary,
+     motorway_link, trunk_link, primary_link, secondary_link, tertiary_link]
+  fallback_speed_kmh: 50          # 등급별 기본값(default_speed_kmh)에도 없는 등급일 때
+  assume_intersection_signals: true
+  dir: data/network
+  cache_dir: data/cache
+
+simulation:
+  vehicles: 100
+  start: "2026-12-17T07:00:00+09:00"   # 가상 시계 시작 시각 (시간대 필수)
+  minutes: 60                          # 출력 구간 길이
+  warmup_s: 120                        # 출력 전 예열 시간 (모든 차가 정지 상태로 출발하는 왜곡 제거)
+  tick_s: 1.0                          # GPS 생성 주기(초)
+  seed: 42                             # 같은 seed = 같은 결과
+  mode: fast                           # fast: 최대한 빨리 / realtime: 1틱마다 실제 1초 대기
+
+driver:
+  speed_factor: [0.8, 1.05]       # 제한속도 대비 운전자 성향 (차량마다 이 범위에서 하나)
+  max_accel_ms2: 2.5
+  max_decel_ms2: 3.0
+  speed_jitter_ms: 0.8            # 목표속도 흔들림 크기
+  signal_red_prob: 0.4            # 신호 교차로에서 적신호를 만날 확률
+  signal_wait_s: [5, 60]          # 적신호 대기 시간 범위
+
+trip:
+  min_trip_m: 1000                # 출발지-목적지 최소 직선거리
+
+congestion:
+  ramp_minutes: 10                # time 앞뒤로 정체가 서서히 생기고 풀리는 시간
+  rules:
+    # select 의 항목끼리는 AND, 한 항목 안의 값끼리는 OR. 비우면 전체 링크.
+    - name: 출근길 마포대로
+      time: "07:30-09:00"
+      select: { name_contains: [마포대로] }
+      speed_factor: 0.35
+    - name: 출근길 강변북로
+      time: "07:30-09:00"
+      select: { highway: [motorway, trunk], name_contains: [강변북로] }
+      speed_factor: 0.4
+    - name: 퇴근길 월드컵북로
+      time: "18:00-19:30"
+      select: { name_contains: [월드컵북로] }
+      speed_factor: 0.4
+    - name: 퇴근길 강변북로
+      time: "18:00-19:30"
+      select: { highway: [motorway, trunk], name_contains: [강변북로] }
+      speed_factor: 0.35
+    - name: 홍대 일대 야간
+      time: "21:00-23:30"
+      select: { bbox: [126.918, 37.550, 126.930, 37.560] }   # min_lon, min_lat, max_lon, max_lat
+      speed_factor: 0.6
+
+noise:
+  preset: default                 # none | low | default | high
+  overrides: {}                   # 프리셋 위에 덮어쓸 개별 값. 예) { delay_prob: 0.05 }
+  # 덮어쓸 수 있는 항목과 default 프리셋 값:
+  #   position_error_m: [5, 15]     차량별 평균 위치 오차(m) 범위
+  #   position_rho: 0.9             위치 오차의 시간 상관 (0 = 매초 독립)
+  #   speed_sigma_kmh: 1.0          속도 오차
+  #   heading_sigma_deg: 5.0        방향 오차
+  #   low_speed_kmh: 5.0            이 속도 미만이면 방향값을 무작위로 (정지 중 GPS 방향은 의미 없음)
+  #   dropout_start_prob: 0.002     매초 신호 끊김이 시작될 확률
+  #   dropout_duration_s: [5, 30]   끊김 지속 시간
+  #   delay_prob: 0.01              레코드가 늦게 도착할 확률
+  #   delay_s: [5, 120]             지연 시간
+
+output:
+  dir: data/output
+  sink: jsonl                     # jsonl | stdout | http
+  http_url: "http://localhost:8080/api/v1/gps"   # sink: http 일 때 (2주차 수집기)
+  http_batch_size: 100
+
+render:
+  sample_vehicles: 10             # 지도에 궤적을 그릴 차량 수
+  output: data/output/map.html
