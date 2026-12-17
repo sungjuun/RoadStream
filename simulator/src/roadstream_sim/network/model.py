@@ -68,6 +68,8 @@ class Link:
         self.cum = [0.0]
         for (x1, y1), (x2, y2) in zip(self.xy, self.xy[1:]):
             self.cum.append(self.cum[-1] + math.hypot(x2 - x1, y2 - y1))
+        # 저장 시 0.1m 반올림 때문에 끝 신호가 링크 길이를 살짝 넘을 수 있어 잘라 둔다
+        self.signal_offsets_m = [min(s, self.cum[-1]) for s in self.signal_offsets_m]
 
     @property
     def length_xy(self) -> float:
