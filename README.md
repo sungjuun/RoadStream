@@ -14,7 +14,7 @@
 
 | 폴더 | 내용 | 상태 |
 |---|---|---|
-| `simulator/` | 마포구 도로망 준비 + 가상 차량 GPS 생성기 (Python) | 1주차 |
+| `simulator/` | 마포구 도로망 준비 + 가상 차량 GPS 생성기 (Python) | 1주차 완료 |
 | `collector/` | 수집기 | 예정 |
 | `matcher/` | 맵매칭 | 예정 |
 | `aggregator/` | 5분 속도 집계 | 예정 |
