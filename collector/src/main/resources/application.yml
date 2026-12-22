@@ -1,0 +1,67 @@
+spring:
+  application:
+    name: collector
+  kafka:
+    bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:localhost:9094}
+    producer:
+      # at-least-once: 브로커가 저장을 확인해야 성공(acks=all), 재전송해도 Kafka 안에 중복이 생기지 않음(idempotence)
+      acks: all
+      key-serializer: org.apache.kafka.common.serialization.StringSerializer
+      value-serializer: org.apache.kafka.common.serialization.StringSerializer
+      # 10ms 동안 모아 압축해 보낸다(처리량 ↑, 지연은 최대 10ms)
+      compression-type: lz4
+      properties:
+        enable.idempotence: true
+        linger.ms: 10
+        # Kafka 장애 시 오래 붙잡지 않고 빨리 실패 → 503 으로 클라이언트 재시도 유도
+        max.block.ms: 5000
+        request.timeout.ms: 5000
+        delivery.timeout.ms: 10000
+
+server:
+  port: 8080
+  shutdown: graceful
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health, info, metrics, prometheus
+  endpoint:
+    health:
+      show-details: always
+      probes:
+        enabled: true
+      # Kafka 에 붙지 못하면 readiness 가 503 이 된다. liveness 에는 넣지 않는다(Kafka 장애로 수집기를 재시작할 이유가 없음)
+      group:
+        readiness:
+          include: readinessState, kafka
+  metrics:
+    distribution:
+      percentiles-histogram:
+        http.server.requests: true
+
+springdoc:
+  swagger-ui:
+    path: /swagger-ui.html
+
+roadstream:
+  collector:
+    # 비어 있으면 인증을 끈다(경고 로그). 값은 저장소 루트 .env 의 COLLECTOR_API_KEY.
+    api-key: ${COLLECTOR_API_KEY:}
+    max-batch-size: 1000
+    # 서비스 영역: 서울 + 여유분. 밖의 좌표는 OUT_OF_AREA 로 거부
+    service-area:
+      min-lat: 37.40
+      max-lat: 37.75
+      min-lon: 126.70
+      max-lon: 127.30
+    max-future-skew: 60s
+    max-age: 1h
+    publish-timeout: 10s
+    topics:
+      raw: gps.raw.v1
+      invalid: gps.invalid.v1
+      partitions: 6
+      replicas: 1
+      retention: 3d
