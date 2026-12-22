@@ -11,3 +11,8 @@
 | [0004](0004-gps-noise-model.md) | GPS 노이즈 모델: AR(1) 위치 오차, 끊김, 지연 | 2026-12-17 |
 | [0005](0005-virtual-clock-and-rng.md) | 가상 시계와 난수 스트림 분리 | 2026-12-17 |
 | [0006](0006-network-storage-and-truth.md) | 도로망 저장 형식과 정답 데이터 분리 | 2026-12-17 |
+| [0007](0007-collector-stack.md) | 수집기 기술 스택: Java 17 + Spring Boot 4.2 MVC | 2026-12-17 |
+| [0008](0008-collector-api-contract.md) | 수집 API 계약: JSON 배열 배치 + 부분 수락 | 2026-12-17 |
+| [0009](0009-kafka-message-format.md) | Kafka 메시지 형식: 키·타임스탬프·값 | 2026-12-17 |
+| [0010](0010-at-least-once-delivery.md) | 전달 보장: at-least-once | 2026-12-17 |
+| [0011](0011-invalid-record-dlq.md) | 불량 레코드 DLQ 보관 | 2026-12-17 |
