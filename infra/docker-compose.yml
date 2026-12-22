@@ -1,0 +1,79 @@
+# RoadStream 로컬 인프라
+#   저장소 루트에서:  docker compose --env-file .env -f infra/docker-compose.yml up -d
+#   Kafka 만:         docker compose --env-file .env -f infra/docker-compose.yml up -d kafka kafka-ui
+#
+# 포트
+#   9094  Kafka (호스트에서 접속: localhost:9094)   ※ 컨테이너끼리는 kafka:9092
+#   8080  collector (수집 API, /swagger-ui.html, /actuator)
+#   8081  Kafka UI (토픽·메시지 확인)
+name: roadstream
+
+services:
+  kafka:
+    image: apache/kafka:4.4.0
+    container_name: roadstream-kafka
+    ports:
+      - "9094:9094"
+    environment:
+      # KRaft 단일 노드: 이 노드가 브로커와 컨트롤러(메타데이터 관리)를 겸한다. ZooKeeper 불필요.
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka:9093
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      # 리스너 3개: 컨테이너 내부용(9092), 컨트롤러(9093), 호스트 접속용(9094)
+      KAFKA_LISTENERS: PLAINTEXT://:9092,CONTROLLER://:9093,EXTERNAL://:9094
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka:9092,EXTERNAL://localhost:9094
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: CONTROLLER:PLAINTEXT,PLAINTEXT:PLAINTEXT,EXTERNAL:PLAINTEXT
+      KAFKA_INTER_BROKER_LISTENER_NAME: PLAINTEXT
+      # 브로커 1대라 내부 토픽 복제 계수는 1
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+      KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
+      # 토픽은 collector 가 정해진 설정으로 만든다. 오타로 엉뚱한 토픽이 생기지 않게 자동 생성은 끈다.
+      KAFKA_AUTO_CREATE_TOPICS_ENABLE: "false"
+      # 데이터를 아래 볼륨에 저장한다. 지정하지 않으면 컨테이너 안 /tmp 에 쌓여, 컨테이너를 다시 만들 때 사라진다.
+      KAFKA_LOG_DIRS: /var/lib/kafka/data
+    volumes:
+      - kafka-data:/var/lib/kafka/data
+    healthcheck:
+      test: ["CMD-SHELL", "/opt/kafka/bin/kafka-broker-api-versions.sh --bootstrap-server localhost:9092 > /dev/null 2>&1"]
+      interval: 10s
+      timeout: 10s
+      retries: 12
+      start_period: 20s
+
+  kafka-ui:
+    image: kafbat/kafka-ui:v1.5.1
+    container_name: roadstream-kafka-ui
+    ports:
+      - "8081:8080"
+    environment:
+      KAFKA_CLUSTERS_0_NAME: roadstream-local
+      KAFKA_CLUSTERS_0_BOOTSTRAPSERVERS: kafka:9092
+    depends_on:
+      kafka:
+        condition: service_healthy
+
+  collector:
+    build:
+      context: ../collector
+    image: roadstream/collector:dev
+    container_name: roadstream-collector
+    ports:
+      - "8080:8080"
+    environment:
+      KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+      COLLECTOR_API_KEY: ${COLLECTOR_API_KEY:?.env 에 COLLECTOR_API_KEY 를 설정한다}
+    depends_on:
+      kafka:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://localhost:8080/actuator/health/readiness | grep -q UP"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 30s
+
+volumes:
+  kafka-data:
