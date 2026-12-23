@@ -1,0 +1,61 @@
+# api — 제공 API
+
+도로 링크의 모양, 최신 5분 속도와 소통 등급(원활·서행·정체), 링크별 이력을 HTTP 로 제공한다.
+데이터를 만들지 않고 읽기만 하므로 상태가 없고, 인스턴스를 늘리기만 하면 확장된다.
+
+```
+PostGIS road_link ──(시작할 때 한 번)──▶ api ──▶ GET /api/v1/links                       모든 링크의 모양과 이름
+Redis             ───────────────────▶     ──▶ GET /api/v1/speeds/latest               최신 5분 구간의 모든 링크
+PostgreSQL link_speed_5m ────────────▶     ──▶ GET /api/v1/links/{link_id}/speeds      링크 하나의 이력
+```
+
+- API 계약: [docs/api/traffic.md](../docs/api/traffic.md)
+- 설계 결정: [0021 저장소](../docs/decisions/0021-speed-stores.md) · [0022 제공 API](../docs/decisions/0022-traffic-api.md)
+
+기술: Java 17, Spring Boot 4.2 (Spring MVC, Spring Data Redis, Spring JDBC, Actuator, Micrometer/Prometheus, springdoc), Gradle Kotlin DSL.
+
+## 실행
+
+[저장소 README](../README.md) 의 "한 번에 띄우기"로 전체를 띄운다.
+
+| 주소 | 내용 |
+|---|---|
+| http://localhost:8084/swagger-ui.html | API 문서. 바로 불러 볼 수 있다 |
+| http://localhost:8084/api/v1/speeds/latest | 최신 5분 속도 |
+| http://localhost:8084/actuator/health | 상태 (Redis, PostgreSQL 포함) |
+| http://localhost:8084/actuator/prometheus | 지표. `http_server_requests_seconds` 로 요청 수와 응답 시간을 본다 |
+
+도로망은 시작할 때 한 번 읽는다. 다시 적재했으면 api 도 다시 시작한다.
+
+## 테스트
+
+```powershell
+cd api
+.\gradlew.bat test
+```
+
+Windows 쪽 Java 가 막힌 PC([collector/README.md](../collector/README.md) "검증 상태" 참고)에서는 컨테이너 안에서 돌린다. 저장소 루트에서:
+
+```powershell
+docker run --rm -v "${PWD}:/repo:ro" -v roadstream-gradle:/root/.gradle -v /var/run/docker.sock:/var/run/docker.sock -e TESTCONTAINERS_HOST_OVERRIDE=host.docker.internal eclipse-temurin:17-jdk-noble sh -c "mkdir /tmp/r && cd /repo && cp -r api infra /tmp/r && cd /tmp/r/api && sh gradlew --no-daemon test"
+```
+
+| 테스트 | 범위 | Docker |
+|---|---|---|
+| `CongestionLevelTest` | 소통 등급의 경계가 서울시 공개 기준과 같은지 | 불필요 |
+| `ApiIntegrationTest` | 실제 Redis·PostGIS 로 응답 형식, 304, 최신 구간 고르기, 이력 기간, 오류 응답, 저장소가 멈췄다 돌아올 때 | 필요 |
+
+## 설정 (`src/main/resources/application.yml`)
+
+| 환경변수 | 기본 | 설명 |
+|---|---|---|
+| `REDIS_HOST`, `REDIS_PORT` | localhost, 6380 | 최신 값을 읽을 Redis |
+| `SPEED_DB_URL`, `POSTGRES_PASSWORD` | localhost:5433 | 도로망과 이력을 읽을 PostgreSQL |
+
+## 검증 상태 (2026-12-23)
+
+- [x] 테스트 27개 통과 (컨테이너 안에서 실행). 통합 테스트는 실제 Redis 8 과 PostGIS 로 돌린다
+- [x] 가상 차량 1,000대가 달리는 동안, 5분 구간이 끝나고 70초 뒤에 새 구간을 내준다 ([docs/metrics.md](../docs/metrics.md))
+- [x] 링크 774개의 모양 응답 285KB 가 압축으로 47KB, 받은 적이 있으면 본문 없이 304
+- [x] Redis 나 PostgreSQL 이 멈추면 503 과 `Retry-After`, 되살아나면 저절로 정상
+- [ ] 부하는 아직 재지 않았다. 인증, 호출 제한, 응답 캐시도 없다 (5주차 이후)
