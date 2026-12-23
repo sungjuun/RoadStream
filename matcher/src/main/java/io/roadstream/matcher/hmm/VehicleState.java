@@ -30,10 +30,6 @@ public final class VehicleState {
 		return waiting.isEmpty() && undecidedLayers() == 0;
 	}
 
-	public long latestTsMs() {
-		return latestTsMs;
-	}
-
 	int undecidedLayers() {
 		return layers.size() - (firstDecided ? 1 : 0);
 	}
