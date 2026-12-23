@@ -31,6 +31,9 @@ spring:
       # 트랜잭션이 끝난 결과만 읽는다. Kafka Streams 와 달리 일반 소비자는 직접 켜야 한다
       isolation-level: read_committed
       auto-offset-reset: earliest
+      properties:
+        # 갑자기 죽었다 다시 뜨면, 브로커가 옛 소비자를 이만큼 기다린 뒤에야 이어서 쓴다. 위의 집계와 맞춘다 (기본 45초)
+        session.timeout.ms: 15000
     listener:
       type: batch
   datasource:

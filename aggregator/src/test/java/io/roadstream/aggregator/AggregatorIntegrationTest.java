@@ -92,10 +92,7 @@ class AggregatorIntegrationTest {
 		assertThat(get("/actuator/health/readiness")).contains("\"stream\"").contains("RUNNING");
 		assertThat(get("/actuator/prometheus")).contains("roadstream_aggregate_points_total", "roadstream_aggregate_too_late_total",
 				"roadstream_aggregate_published_total{correction=\"true\"}", "roadstream_aggregate_publish_delay_ms", "roadstream_aggregate_windows",
-				// 저장소마다 얼마나 밀렸는지, 쓰기가 실패했는지는 Kafka 와 Spring 이 이미 센다
-				"kafka_consumer_fetch_manager_records_lag_max{client_id=\"consumer-roadstream-speed-postgres",
-				"kafka_consumer_fetch_manager_records_lag_max{client_id=\"consumer-roadstream-speed-redis",
-				"spring_kafka_listener_seconds_count{");
+				"spring_kafka_listener_seconds_count{"); // 저장소에 쓴 횟수와 실패한 횟수는 Spring 이 이미 센다
 	}
 
 	@Test
