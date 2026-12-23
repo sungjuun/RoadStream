@@ -26,6 +26,10 @@ server:
     enabled: true
     # 링크 모양 285KB 가 47KB 로 준다
     mime-types: application/json, application/geo+json
+  tomcat:
+    # 요청 처리 스레드가 얼마나 찼는지 지표로 낸다. 다 차면 요청이 줄을 서는데, 그 대기 시간은 http_server_requests_seconds 에 없다
+    mbeanregistry:
+      enabled: true
 
 management:
   endpoints:

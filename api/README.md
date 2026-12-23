@@ -23,7 +23,7 @@ PostgreSQL link_speed_5m ────────────▶     ──▶ G
 | http://localhost:8084/swagger-ui.html | API 문서. 바로 불러 볼 수 있다 |
 | http://localhost:8084/api/v1/speeds/latest | 최신 5분 속도 |
 | http://localhost:8084/actuator/health | 상태 (Redis, PostgreSQL 포함) |
-| http://localhost:8084/actuator/prometheus | 지표. `http_server_requests_seconds` 로 요청 수와 응답 시간을 본다 |
+| http://localhost:8084/actuator/prometheus | 지표. `roadstream_api_window_end_seconds` 로 내주는 구간이 끝난 시각을, `http_server_requests_seconds` 로 요청 수와 응답 시간을 본다 |
 
 도로망은 시작할 때 한 번 읽는다. 다시 적재했으면 api 도 다시 시작한다.
 

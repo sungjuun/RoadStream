@@ -1,6 +1,7 @@
 package io.roadstream.api;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.awaitility.Awaitility.await;
 
 import java.io.ByteArrayInputStream;
 import java.net.URI;
@@ -26,6 +27,7 @@ import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.testcontainers.containers.GenericContainer;
 
+import io.micrometer.core.instrument.MeterRegistry;
 import io.roadstream.api.TestInfrastructure.MovableClock;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
@@ -46,6 +48,9 @@ class ApiIntegrationTest {
 
 	@Autowired
 	MovableClock clock;
+
+	@Autowired
+	MeterRegistry metrics;
 
 	@Autowired
 	GenericContainer<?> postgres;
@@ -108,6 +113,24 @@ class ApiIntegrationTest {
 
 		clock.moveTo("2026-12-23T02:00:00Z"); // 더 오래된 값은 최신이라고 보여 주지 않는다
 		assertThat(json("/api/v1/speeds/latest")).isEqualTo("{\"window_start\":null,\"window_end\":null,\"links\":[]}");
+	}
+
+	@Test
+	void servedWindowIsExposedAsMetrics() {
+		store("2026-12-23T00:00:00Z", "ARTERIAL", 40);
+		store("2026-12-23T00:00:00Z", "EXPRESSWAY", 40);
+		clock.moveTo("2026-12-23T00:07:00Z");
+		awaitServedWindow(Instant.parse("2026-12-23T00:05:00Z").getEpochSecond(), 2);
+
+		redis.delete(redis.keys("*"));
+		awaitServedWindow(0, 0); // 비워 두지 않고 0 이어야 "오래됐다"는 경보가 울린다
+	}
+
+	private void awaitServedWindow(long endSeconds, int links) {
+		await().atMost(Duration.ofSeconds(10)).untilAsserted(() -> {
+			assertThat(metrics.get("roadstream.api.window.end").gauge().value()).isEqualTo(endSeconds);
+			assertThat(metrics.get("roadstream.api.window.links").gauge().value()).isEqualTo(links);
+		});
 	}
 
 	@Test
