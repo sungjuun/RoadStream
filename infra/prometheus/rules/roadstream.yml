@@ -7,7 +7,7 @@
 groups:
   - name: roadstream
     rules:
-      # 구간이 끝나고 70초 뒤에 다음 구간으로 넘어가므로, 정상이면 길어야 370초다.
+      # 구간이 끝나고 70초 뒤에 다음 구간으로 넘어가므로 길어야 370초이고, 15초마다 모으는 몫이 조금 더해진다.
       # 6분 전에 들어온 점은 늦어도 10초 뒤면 보여야 한다(구간이 끝날 때까지 최대 5분 + 70초). 그래서 6분 전에 점이 들어왔을 때만 본다.
       # 이 조건이 없으면 차가 다니기 시작한 직후와 모두 멈춘 뒤에도 울린다. 저장에 실패해도 느는 received 로 세야 Kafka 가 멈춘 것도 잡는다.
       - alert: 값이 오래됨
@@ -69,7 +69,7 @@ groups:
           summary: '{{ $labels.consumergroup }} 가 저장하지 못한 값이 {{ printf "%.0f" $value }}개다'
           description: 저장소(Redis, PostgreSQL)가 떠 있는지 본다. 되살리면 쌓인 값을 저절로 마저 저장한다. 3일이 지나면 Kafka 에서 지워진다.
 
-      # 차량 1,000대면 30초 치쯤이다. 평소에는 4천을 넘지 않는다. 차량을 크게 늘리면 이 기준도 올린다.
+      # 차량 1,000대면 30초 치쯤이다. 평소에는 많아야 4천쯤이다. 차량을 크게 늘리면 이 기준도 올린다.
       - alert: 처리가 밀림
         expr: sum by (consumergroup) (kafka_consumergroup_lag{consumergroup=~"roadstream-(matcher|aggregator)"}) > 30000
         for: 1m

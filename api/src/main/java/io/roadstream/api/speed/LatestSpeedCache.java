@@ -38,7 +38,7 @@ class LatestSpeedCache {
 
 	private static final Logger log = LoggerFactory.getLogger(LatestSpeedCache.class);
 
-	/** 끝난 지 이만큼 지난 구간부터 본다. 집계는 60초 뒤부터 파티션마다 5초 간격으로 확인해 공개하므로, 65초면 모두 공개한 뒤다. */
+	/** 끝난 지 이만큼 지난 구간부터 본다. 집계는 60초 뒤부터 파티션마다 5초 간격으로 확인해 공개하므로, 65초면 거의 다 들어온 뒤다. */
 	private static final Duration PUBLISHED = Duration.ofSeconds(65);
 
 	/**
