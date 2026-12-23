@@ -11,6 +11,7 @@
 #   8083  aggregator (/actuator)
 #   8084  api (제공 API, /swagger-ui.html, /actuator)
 #   8085  web (소통 상황 지도)
+#   9091  Prometheus (지표를 직접 질의할 때)
 #   5433  PostgreSQL + PostGIS (호스트에 이미 설치된 PostgreSQL 의 5432 와 겹치지 않게 5433)
 #   6380  Redis
 #
@@ -250,7 +251,25 @@ services:
       timeout: 5s
       retries: 6
 
+  # 지표를 모아 보관한다. 다른 서비스가 멈춘 것을 알아채는 것이 일이므로 depends_on 을 두지 않는다
+  prometheus:
+    image: prom/prometheus:v3.14.0
+    container_name: roadstream-prometheus
+    mem_limit: 512m
+    ports:
+      - "127.0.0.1:9091:9090"
+      - "[::1]:9091:9090"
+    volumes:
+      - ./prometheus:/etc/prometheus:ro
+      - prometheus-data:/prometheus
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://localhost:9090/-/ready"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+
 volumes:
   kafka-data:
   postgres-data:
   redis-data:
+  prometheus-data:

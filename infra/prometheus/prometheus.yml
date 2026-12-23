@@ -1,0 +1,38 @@
+# Prometheus 설정: 다섯 곳의 지표를 15초마다 모은다.
+#   http://localhost:9091 에서 직접 질의해 볼 수 있다. 평소에는 Grafana 화면을 본다.
+global:
+  scrape_interval: 15s
+  evaluation_interval: 15s
+
+storage:
+  tsdb:
+    retention:
+      time: 15d
+      size: 1GB
+
+# 서비스마다 job 을 나눈다. http_server_requests_seconds 처럼 여러 서비스가 같은 이름으로 내는 지표를 job 으로 가른다.
+scrape_configs:
+  - job_name: collector
+    metrics_path: /actuator/prometheus
+    static_configs:
+      - targets: ["collector:8080"]
+
+  - job_name: matcher
+    metrics_path: /actuator/prometheus
+    static_configs:
+      - targets: ["matcher:8082"]
+
+  - job_name: aggregator
+    metrics_path: /actuator/prometheus
+    static_configs:
+      - targets: ["aggregator:8083"]
+
+  - job_name: api
+    metrics_path: /actuator/prometheus
+    static_configs:
+      - targets: ["api:8084"]
+
+  # 소비자 그룹마다 얼마나 밀렸는지(kafka_consumergroup_lag)를 여기서 얻는다. 브로커에 물어 계산한 값이라, 소비자가 멈춰도 나온다.
+  - job_name: kafka-ui
+    static_configs:
+      - targets: ["kafka-ui:8080"]
