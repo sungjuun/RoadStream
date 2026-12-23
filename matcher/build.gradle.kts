@@ -52,12 +52,12 @@ tasks.withType<JavaCompile> {
 	options.encoding = "UTF-8"
 }
 
-// 정답과 대조해 정확도 표를 출력한다: ./gradlew evaluate
+// 정답과 대조해 정확도 표를 출력한다: ./gradlew evaluate  (다른 데이터로 재려면 -Pdata=<폴더>)
 tasks.register<JavaExec>("evaluate") {
 	group = "verification"
 	description = "시뮬레이터의 정답 데이터로 맵매칭 정확도를 잰다"
 	classpath = evalSources.runtimeClasspath
 	mainClass = "io.roadstream.matcher.eval.EvaluateMain"
-	args("../simulator/data/network/links.geojson", "../simulator/data/output")
+	args("../simulator/data/network/links.geojson", (findProperty("data") ?: "../simulator/data/output").toString())
 	jvmArgs("-Dstdout.encoding=UTF-8", "-Dfile.encoding=UTF-8")
 }
