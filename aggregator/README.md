@@ -103,8 +103,9 @@ docker compose --env-file .env -f infra/docker-compose.yml -f aggregator/loadtes
 | `spring_kafka_listener_seconds_count{name=~"(redis\|postgres)-writer-0",result="failure"}` | 저장소에 쓰지 못한 횟수. 저장소가 멈춰 있는 동안 10초쯤마다 늘어난다 |
 
 저장소에 아직 쓰지 못한 값의 수는 소비자 그룹 `roadstream-speed-redis`, `roadstream-speed-postgres` 의 LAG 으로 본다(Kafka UI 의 Consumers).
-소비자가 스스로 내는 지표 `kafka_consumer_fetch_manager_records_lag_max` 는 이 용도로 쓸 수 없다. 이미 받아 둔 메시지는 밀린 것으로 세지 않아,
-저장에 실패해 다시 쓰는 동안에도 0 이다.
+다 읽었을 때도 6 으로 보인다. 집계가 트랜잭션으로 쓰므로, 끝났다는 표시가 파티션마다 한 칸을 차지하기 때문이다.
+소비자가 스스로 내는 지표 `kafka_consumer_fetch_manager_records_lag_max` 는 이 용도로 쓸 수 없다. 메시지를 가져올 때만 계산하는 지표라,
+저장에 실패해 같은 묶음을 다시 쓰는 동안에는 값이 비어 있다(NaN).
 
 ## 설정 (`src/main/resources/application.yml`)
 
