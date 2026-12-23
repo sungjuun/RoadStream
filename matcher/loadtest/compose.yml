@@ -1,0 +1,16 @@
+# 처리량·재시작 시험용 덧붙임 설정. infra/docker-compose.yml 뒤에 -f 로 붙여 쓴다 (사용법은 matcher/README.md).
+# 프로젝트 이름이 달라 볼륨도 따로 생긴다. 시험용 데이터가 개발용 토픽에 섞이지 않는다.
+#
+# 맵매칭을 CPU 2개(서로 다른 물리 코어)에 고정하고, Kafka 는 나머지 CPU 로 떼어 서로 방해하지 않게 한다.
+# CPU 번호는 논리 CPU 12개인 PC 기준이다. 다른 PC 에서는 cpuset 을 맞게 고친다.
+name: roadstream-match-load
+
+services:
+  kafka:
+    cpuset: "4-11"
+    # 쌓이는 로그가 파일 캐시로 PC 메모리를 다 차지하지 않게 막는다
+    mem_limit: 2g
+
+  matcher:
+    cpuset: "0,2"
+    mem_limit: 1g
