@@ -11,7 +11,7 @@ simulator ──HTTP POST /api/v1/gps──▶ collector ──▶ Kafka gps.raw
 - API 계약: [docs/api/collector.md](../docs/api/collector.md)
 - 설계 결정: [0007 스택](../docs/decisions/0007-collector-stack.md) · [0008 API](../docs/decisions/0008-collector-api-contract.md) ·
   [0009 메시지](../docs/decisions/0009-kafka-message-format.md) · [0010 at-least-once](../docs/decisions/0010-at-least-once-delivery.md) ·
-  [0011 DLQ](../docs/decisions/0011-invalid-record-dlq.md)
+  [0011 DLQ](../docs/decisions/0011-invalid-record-dlq.md) · [0012 부하 측정](../docs/decisions/0012-load-test-method.md)
 
 기술: Java 17, Spring Boot 4.2 (Spring MVC, spring-kafka, Actuator, Micrometer/Prometheus, springdoc), Gradle Kotlin DSL.
 
@@ -75,6 +75,31 @@ docker run --rm -v "${PWD}/collector:/src:ro" -v roadstream-gradle:/home/gradle/
 | `KafkaUnavailableTest` | 실제 서버를 Kafka 없이 띄워 readiness·수집 API 503, 인증 확인 | 불필요 |
 | `CollectorIntegrationTest` | 실제 Kafka(Testcontainers)에 키·타임스탬프·값·DLQ 확인, 인증, readiness | 필요 |
 
+## 부하 측정
+
+k6 로 초당 요청 수를 단계별로 올려 수집기 한 대의 한계를 잰다. 결과는 [docs/metrics.md](../docs/metrics.md) 에 누적한다.
+개발용과 컨테이너 이름이 같아 함께 띄울 수 없으니 개발용을 먼저 내린다. 볼륨은 따로라서 개발용 데이터는 그대로다.
+
+```powershell
+# 1) 측정용으로 띄운다 (수집기를 CPU 2개에 고정)
+docker compose --env-file .env -f infra/docker-compose.yml -f collector/loadtest/compose.yml up -d --build --wait collector
+# 2) 잰다 (약 1분 30초, 끝나면 표가 나온다)
+docker compose --env-file .env -f infra/docker-compose.yml -f collector/loadtest/compose.yml run --rm k6
+# 3) 측정 데이터까지 지운다
+docker compose --env-file .env -f infra/docker-compose.yml -f collector/loadtest/compose.yml down -v
+```
+
+조건은 `run --rm -e BATCH=500 -e RATES=100,200 k6` 처럼 바꾼다.
+
+| 변수 | 기본 | 설명 |
+|---|---|---|
+| `BATCH` | 100 | 요청당 레코드 수 |
+| `RATES` | 50,500,1000,1500,2000,2500,3000 | 단계별 초당 요청 수 |
+| `STEP_S` / `WARMUP_S` | 7 / 15 | 단계 길이와 준비 운전(초). 막 띄운 수집기는 준비 운전을 빼면 느리게 나온다 |
+| `VUS` | 300 | 동시에 응답을 기다릴 수 있는 요청 수 |
+
+`collector/loadtest/compose.yml` 의 CPU 번호는 논리 CPU 12개인 PC 기준이다.
+
 ## 설정 (`src/main/resources/application.yml`)
 
 | 키 | 기본 | 설명 |
@@ -110,7 +135,7 @@ Docker 는 정상이라 빌드와 테스트는 컨테이너 안에서 했다.
 - [x] replay 로 보낸 5,000건이 모두 gps.raw.v1 에 저장됨. 키·타임스탬프는 통합 테스트로 확인
 - [x] Kafka 를 멈추면 readiness 와 수집 API 가 503. 멈춘 동안 replay 한 1,000건은 다시 켠 뒤 재전송되어 1,000건 그대로 저장
 - [x] Kafka 컨테이너를 다시 만들어도 토픽과 데이터 유지
-- [ ] 부하 측정(처리량, 응답시간 p99) → docs/metrics.md
+- [x] 부하 측정: 수집기 1대(CPU 2개)로 15만 건/초까지 안정, 최대 약 29만 건/초, 유실 0 ([docs/metrics.md](../docs/metrics.md))
 
 알려진 문제: 실행 중에 Kafka 가 멈추면 수집기는 10초(`delivery.timeout.ms`) 뒤에 503 을 준다. 시뮬레이터의 기본 대기 시간도
 10초(`http_timeout_s`)라서 503 을 받기 전에 시간 초과로 재시도한다. 재시도는 되지만 `Retry-After` 가 쓰이지 않는다.

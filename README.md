@@ -15,7 +15,7 @@
 | 폴더 | 내용 | 상태 |
 |---|---|---|
 | `simulator/` | 마포구 도로망 준비 + 가상 차량 GPS 생성기 (Python) | 1주차 완료 |
-| `collector/` | 수집기: HTTP 배치 수신 → 검증 → Kafka (Java 17, Spring Boot 4.2) | 2주차: 빌드·통합 테스트 통과, 부하 측정 전 |
+| `collector/` | 수집기: HTTP 배치 수신 → 검증 → Kafka (Java 17, Spring Boot 4.2) | 2주차: 통합 테스트 통과, 부하 측정 완료 (1대로 15만 건/초) |
 | `matcher/` | 맵매칭 | 예정 |
 | `aggregator/` | 5분 속도 집계 | 예정 |
 | `api/` | 제공 API | 예정 |
