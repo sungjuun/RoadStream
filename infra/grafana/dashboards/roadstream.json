@@ -1252,7 +1252,7 @@
       "fieldConfig": {
         "defaults": {
           "unit": "s",
-          "min": 0.001,
+          "min": 0.0001,
           "color": {
             "mode": "fixed",
             "fixedColor": "#338ced"
@@ -1284,7 +1284,7 @@
               "type": "log",
               "log": 10
             },
-            "axisSoftMin": 0.001,
+            "axisSoftMin": 0.0001,
             "axisSoftMax": 1
           }
         },
