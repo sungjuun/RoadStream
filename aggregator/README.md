@@ -1,0 +1,124 @@
+# aggregator — 링크별 5분 대표속도
+
+매칭된 점을 도로 링크별로 모아 5분 대표속도를 내고, 최신 값은 Redis 에, 이력은 PostgreSQL 에 저장한다.
+구간이 끝나고 60초 뒤에 공개하며, 그 뒤에 온 점은 더해서 고친 값을 다시 공개한다.
+
+```
+Kafka gps.matched.v1 ──▶ aggregator (Kafka Streams) ──▶ Kafka link.speed.5m.v1 ─┬▶ Redis       최신 1시간
+   키 vehicle_id            │ 키를 link_id 로 바꿔 다시 나누기      키 link_id        └▶ PostgreSQL  이력 (link_speed_5m)
+                            └ 링크×구간별 합계: 메모리 + Kafka 백업 토픽
+```
+
+설계 결정: [0018 대표속도](../docs/decisions/0018-representative-speed.md) · [0019 공개 시점](../docs/decisions/0019-when-to-publish.md) ·
+[0020 다시 나누기와 전달 보장](../docs/decisions/0020-rekey-and-delivery.md) · [0021 저장소](../docs/decisions/0021-speed-stores.md)
+
+기술: Java 17, Spring Boot 4.2 (spring-kafka, Spring Data Redis, Spring JDBC, Actuator, Micrometer/Prometheus), Kafka Streams 4.4,
+Gradle Kotlin DSL.
+
+## 실행
+
+[저장소 README](../README.md) 의 "한 번에 띄우기"로 전체를 띄운 뒤, 저장소 루트에서 값을 본다.
+
+```powershell
+# 대표속도 토픽
+docker exec roadstream-kafka /opt/kafka/bin/kafka-console-consumer.sh --bootstrap-server localhost:9092 --topic link.speed.5m.v1 --from-beginning --isolation-level read_committed --max-messages 5
+# 이력: 구간마다 값이 나온 링크 수 (시각은 UTC 로 나온다)
+docker exec roadstream-postgres psql -U roadstream -c "SELECT window_start, count(*) AS links, sum(point_count) AS points FROM link_speed_5m GROUP BY 1 ORDER BY 1 DESC LIMIT 12"
+# 최신: Redis 에 있는 구간
+docker exec roadstream-redis redis-cli --scan --pattern "speed:5m:*"
+```
+
+| 주소 | 내용 |
+|---|---|
+| http://localhost:8083/actuator/health/readiness | 상태를 되살리고 집계를 시작하면 UP. 저장소가 멈춰도 UP 이다 |
+| http://localhost:8083/actuator/prometheus | 지표 |
+
+## 정확도 평가
+
+매칭 결과 파일로 대표속도를 내고 시뮬레이터의 정답과 대조한다. 결과는 [docs/metrics.md](../docs/metrics.md) 에 누적한다.
+
+```powershell
+cd matcher; .\gradlew.bat exportMatched; cd ..     # 매칭 결과를 simulator/data/output/matched.jsonl 로 남긴다
+cd aggregator; .\gradlew.bat evaluate              # 다른 데이터는 -Pdata=<폴더>, 일부 차량만 쓰려면 -Pvehicles=100
+```
+
+## 테스트
+
+```powershell
+cd aggregator
+.\gradlew.bat test
+```
+
+Windows 쪽 Java 가 막힌 PC([collector/README.md](../collector/README.md) "검증 상태" 참고)에서는 컨테이너 안에서 돌린다. 저장소 루트에서:
+
+```powershell
+docker run --rm -v "${PWD}:/repo:ro" -v roadstream-gradle:/root/.gradle -v /var/run/docker.sock:/var/run/docker.sock -e TESTCONTAINERS_HOST_OVERRIDE=host.docker.internal eclipse-temurin:17-jdk-noble sh -c "mkdir /tmp/r && cd /repo && cp -r aggregator infra /tmp/r && ln -s /repo/simulator /tmp/r/simulator && cd /tmp/r/aggregator && sh gradlew --no-daemon test"
+```
+
+마지막 `test` 를 `evaluate` 로 바꾸면 정확도 표가 나온다.
+
+| 테스트 | 범위 | Docker |
+|---|---|---|
+| `SpeedTotalTest`, `LinkWindowTest` | 합계 규칙: 평균, 차량 수, 점이 섞이는 순서와 무관한 값, 저장했다 되살리기, 구간 경계 | 불필요 |
+| `SpeedAccuracyTest` | 표본 데이터의 정확도가 기준 아래로 떨어지면 실패 | 불필요 |
+| `SpeedTopologyTest` | 처리 흐름 전체: 공개 시점, 늦은 점, 시계가 빠른 단말, 차가 끊긴 밤, 밀린 점 따라잡기, 읽을 수 없는 메시지 | 불필요 |
+| `StreamHealthIndicatorTest` | 집계가 실제로 돌고 있을 때만 준비됐다고 답하는지 | 불필요 |
+| `TruthTest`, `SpeedFormulaTest` | 정확도 평가 도구 자체 | 불필요 |
+| `AggregatorIntegrationTest` | 실제 Kafka·Redis·PostGIS 로 재시작 전후 값이 같은지, PostgreSQL 이 멈췄다 돌아와도 빠짐없는지 | 필요 |
+
+## 처리량과 재시작 시험
+
+시뮬레이터 데이터(`simulator/data/output/gps.jsonl`)의 차량 수를 늘려 실제 맵매칭에 통과시킨 결과를 쓴다.
+개발용과 컨테이너 이름이 같아 함께 띄울 수 없으니 개발용을 먼저 내린다. 볼륨은 따로라서 개발용 데이터는 그대로다.
+
+```powershell
+# 1) 이미지를 만든다
+docker compose --env-file .env -f infra/docker-compose.yml build matcher aggregator api
+# 2) 처리량: 차량 1만 대의 점 290만 개를 쌓아 두고 얼마나 빨리 소화하는지 (약 3분. 다시 돌리면 쌓아 둔 점을 써서 1분)
+python aggregator/loadtest/loadtest.py throughput
+# 3) 실시간: 1만 대가 1초에 한 점씩 보낼 때 밀리지 않는지, 구간이 끝나고 언제 API 에 보이는지 (약 5~10분)
+python aggregator/loadtest/loadtest.py live
+# 4) 재시작: 집계를 두 번 강제 종료하고 PostgreSQL 을 1분 멈춘 결과가, 아무 일 없이 돌린 결과와 같은지 (약 5분)
+python aggregator/loadtest/loadtest.py restart
+# 5) 시험 데이터까지 지운다
+docker compose --env-file .env -f infra/docker-compose.yml -f aggregator/loadtest/compose.yml down -v --remove-orphans
+```
+
+`restart --set SPRING_KAFKA_STREAMS_PROPERTIES_PROCESSING_GUARANTEE=at_least_once` 로 돌리면 두 번 더해진 값이 생긴다(재 보니 2,098개 중 464개).
+`aggregator/loadtest/compose.yml` 의 CPU 번호는 논리 CPU 12개인 PC 기준이다.
+
+## 지표
+
+| 이름 | 뜻 |
+|---|---|
+| `roadstream_aggregate_points_total` | 합계에 더한 점 |
+| `roadstream_aggregate_too_late_total` | 고칠 수 있는 기한(1시간)을 넘겨 버린 점 |
+| `roadstream_aggregate_published_total{correction}` | 공개한 값. `correction="true"` 는 늦은 점을 더해 고친 값 |
+| `roadstream_aggregate_publish_delay_ms` | 구간이 끝나고 처음 공개할 때까지 걸린 시간 (p50, p99) |
+| `roadstream_aggregate_windows` | 합계를 들고 있는 링크×구간 수 |
+| `spring_kafka_listener_seconds_count{name=~"(redis\|postgres)-writer-0",result="failure"}` | 저장소에 쓰지 못한 횟수. 저장소가 멈춰 있는 동안 10초쯤마다 늘어난다 |
+
+저장소에 아직 쓰지 못한 값의 수는 소비자 그룹 `roadstream-speed-redis`, `roadstream-speed-postgres` 의 LAG 으로 본다(Kafka UI 의 Consumers).
+소비자가 스스로 내는 지표 `kafka_consumer_fetch_manager_records_lag_max` 는 이 용도로 쓸 수 없다. 이미 받아 둔 메시지는 밀린 것으로 세지 않아,
+저장에 실패해 다시 쓰는 동안에도 0 이다.
+
+## 설정 (`src/main/resources/application.yml`)
+
+| 키 | 기본 | 설명 |
+|---|---|---|
+| `KAFKA_BOOTSTRAP_SERVERS` (환경변수) | localhost:9094 | 컨테이너 안에서는 kafka:9092 |
+| `REDIS_HOST`, `REDIS_PORT` (환경변수) | localhost, 6380 | 최신 값을 넣을 Redis |
+| `SPEED_DB_URL`, `POSTGRES_PASSWORD` (환경변수) | localhost:5433 | 이력을 넣을 PostgreSQL |
+| `AGGREGATOR_THREADS` (환경변수) | 2 | 처리 스레드 수 |
+| `roadstream.aggregator.publish-delay` | 60s | 구간이 끝나고 공개하기까지 기다리는 시간 |
+| `roadstream.aggregator.correction-limit` | 1h | 늦은 점으로 값을 고쳐 주는 한도 |
+
+## 검증 상태 (2026-12-23)
+
+- [x] 테스트 43개 통과 (컨테이너 안에서 실행). 통합 테스트는 실제 Kafka 4.4.0, Redis 8, PostGIS 로 돌린다
+- [x] 가상 차량 1,000대가 42분 달리는 동안 집계를 두 번 강제 종료하고 PostgreSQL 을 1분 멈췄지만, 두 저장소의 값 5,628개가 한 번에 계산한
+  값과 모두 같음 ([docs/metrics.md](../docs/metrics.md))
+- [x] 5분 구간이 끝나고 70초 뒤 API 에서 보임. 집계가 공개 직전에 죽으면 76초
+- [x] 차량 1만 대가 1초에 한 점씩 보내도 밀리지 않고 CPU 2개의 8% 만 쓴다. 쌓인 점은 초당 20만 건 소화한다
+- [ ] 집계를 여러 대로 늘려 돌려 보지 않았다. 지금은 1대로 충분하다
+- [ ] 정확도는 모두 시뮬레이터 데이터 기준이다. 실제 GPS 로는 재 보지 못했다

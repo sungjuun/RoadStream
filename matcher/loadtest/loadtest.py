@@ -89,8 +89,8 @@ def close_producer(producer):
         sys.exit("Kafka 에 넣지 못했다")
 
 
-def fill(ticks, vehicles, seconds):
-    """토픽을 채우고, 토픽 이름과 넣은 점의 (차량, 측정 시각) 목록을 돌려준다.
+def fill(ticks, vehicles, seconds, end=None):
+    """토픽을 채우고, 토픽 이름과 넣은 점의 (차량, 측정 시각) 목록을 돌려준다. end 는 기록이 끝나는 시각(초)으로, 없으면 지금이다.
 
     같은 크기로 채워 둔 토픽이 있으면 다시 쓴다. 설정만 바꿔 가며 같은 입력으로 비교할 수 있다.
     """
@@ -102,7 +102,7 @@ def fill(ticks, vehicles, seconds):
         sent = [key for _, keys in messages(ticks, vehicles, seconds, begin) for key in keys]
         print(f"차량 {vehicles:,}대, 점 {len(sent):,}개를 쌓아 둔 토픽을 다시 쓴다", flush=True)
         return topic, sent
-    begin = round((time.time() - seconds) * 1000)
+    begin = round(((end or time.time()) - seconds) * 1000)
     topic = f"{prefix}{begin}"
     create_topic(topic)
     producer, sent = open_producer(topic), []
