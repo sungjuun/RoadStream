@@ -8,6 +8,7 @@
 #   8081  Kafka UI (토픽·메시지 확인)
 #   8082  matcher (/actuator)
 #   8083  aggregator (/actuator)
+#   8084  api (제공 API, /swagger-ui.html, /actuator)
 #   5433  PostgreSQL + PostGIS (호스트에 이미 설치된 PostgreSQL 의 5432 와 겹치지 않게 5433)
 #   6380  Redis (이 PC 에서만 접속할 수 있다. 비밀번호가 없어 네트워크에는 열지 않는다)
 #
@@ -191,6 +192,32 @@ services:
         condition: service_completed_successfully
     healthcheck:
       test: ["CMD-SHELL", "curl -fsS http://localhost:8083/actuator/health/readiness | grep -q UP"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 30s
+
+  api:
+    build:
+      context: ../api
+    image: roadstream/api:dev
+    container_name: roadstream-api
+    mem_limit: 1g
+    ports:
+      - "8084:8084"
+    environment:
+      REDIS_HOST: redis
+      REDIS_PORT: 6379
+      SPEED_DB_URL: jdbc:postgresql://postgres:5432/roadstream
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?.env 에 POSTGRES_PASSWORD 를 설정한다}
+    depends_on:
+      redis:
+        condition: service_healthy
+      # 도로망은 시작할 때 한 번만 읽는다. 도로망을 다시 적재했으면 api 도 다시 시작한다
+      network-loader:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://localhost:8084/actuator/health/readiness | grep -q UP"]
       interval: 10s
       timeout: 5s
       retries: 12

@@ -17,8 +17,9 @@ enum CongestionLevel {
 		return link.highway().equals("trunk_link") ? of(speedKmh, 15, 30) : of(speedKmh, 15, 25);
 	}
 
-	private static CongestionLevel of(double speedKmh, double congestedBelow, double smoothFrom) {
-		if (speedKmh < congestedBelow) {
+	/** 경계는 공지의 표현을 따른다: 정체는 "15km/h 이하", 원활은 "25km/h 이상". */
+	private static CongestionLevel of(double speedKmh, double congestedUpTo, double smoothFrom) {
+		if (speedKmh <= congestedUpTo) {
 			return CONGESTED;
 		}
 		return speedKmh < smoothFrom ? SLOW : SMOOTH;

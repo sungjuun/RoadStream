@@ -1,0 +1,47 @@
+spring:
+  application:
+    name: api
+  datasource:
+    url: ${SPEED_DB_URL:jdbc:postgresql://localhost:5433/roadstream}
+    username: ${SPEED_DB_USERNAME:roadstream}
+    # 값은 저장소 루트 .env 의 POSTGRES_PASSWORD
+    password: ${POSTGRES_PASSWORD:}
+    hikari:
+      read-only: true
+      # 저장소가 멈췄을 때 오래 붙잡지 않고 빨리 503 을 준다
+      connection-timeout: 2000
+      data-source-properties:
+        socketTimeout: 5
+  data:
+    redis:
+      host: ${REDIS_HOST:localhost}
+      port: ${REDIS_PORT:6380}
+      connect-timeout: 2s
+      timeout: 2s
+
+server:
+  port: 8084
+  shutdown: graceful
+  compression:
+    enabled: true
+    # 링크 모양 285KB 가 47KB 로 준다
+    mime-types: application/json, application/geo+json
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health, info, metrics, prometheus
+  endpoint:
+    health:
+      show-details: always
+      probes:
+        enabled: true
+  metrics:
+    distribution:
+      percentiles-histogram:
+        http.server.requests: true
+
+springdoc:
+  swagger-ui:
+    path: /swagger-ui.html
