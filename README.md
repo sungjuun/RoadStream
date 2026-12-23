@@ -46,7 +46,7 @@ Docker Desktop(메모리 8GB 이상 할당)과 Python 3.11 이상이 필요하�
 처음 한 번만:
 
 ```powershell
-# 비밀값: .env 를 만들고 두 값을 각각 임의의 긴 값으로 바꾼다. 커밋하지 않는다
+# 비밀값: .env 를 만들고 세 값을 각각 임의의 긴 값으로 바꾼다. 커밋하지 않는다
 copy .env.example .env
 # 도로망: OpenStreetMap 에서 받는다 (1~2분)
 cd simulator
@@ -70,6 +70,7 @@ http://localhost:8085 를 연다. 5분 구간(0분, 5분, 10분 …)이 끝나�
 | 주소 | 내용 |
 |---|---|
 | http://localhost:8085 | 소통 상황 지도 |
+| http://localhost:3001 | 감시 화면 (Grafana) |
 | http://localhost:8084/swagger-ui.html | 제공 API 문서 |
 | http://localhost:8080/swagger-ui.html | 수집 API 문서 |
 | http://localhost:8081 | Kafka UI (토픽·메시지 보기) |

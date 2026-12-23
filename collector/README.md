@@ -22,7 +22,7 @@ simulator ──HTTP POST /api/v1/gps──▶ collector ──▶ Kafka gps.raw
 
 ```powershell
 copy .env.example .env
-# .env 의 COLLECTOR_API_KEY 와 POSTGRES_PASSWORD 를 각각 임의의 긴 값으로 바꾼다 (하나라도 없으면 compose 가 시작하지 않는다). 예) 생성:
+# .env 의 세 값을 각각 임의의 긴 값으로 바꾼다 (하나라도 없으면 compose 가 시작하지 않는다). 예) 생성:
 python -c "import secrets; print(secrets.token_urlsafe(32))"
 ```
 

@@ -1,0 +1,10 @@
+apiVersion: 1
+providers:
+  - name: roadstream
+    type: file
+    # 저장소의 파일이 원본이다. 화면에서 고친 것은 저장되지 않으므로, 고친 뒤 JSON 을 내려받아 파일에 덮어쓴다
+    allowUiUpdates: false
+    # 10초 이하면 파일이 바뀌었다는 알림을 기다리는데, Windows 폴더를 컨테이너에 붙이면 그 알림이 오지 않는다. 넘기면 직접 훑는다
+    updateIntervalSeconds: 15
+    options:
+      path: /etc/grafana/dashboards

@@ -1,0 +1,9 @@
+apiVersion: 1
+datasources:
+  - name: Prometheus
+    uid: prometheus # 화면 파일이 이 이름으로 가리킨다
+    type: prometheus
+    url: http://prometheus:9090
+    isDefault: true
+    jsonData:
+      timeInterval: 15s # 지표를 모으는 간격(prometheus.yml). 이보다 잘게 물으면 비어 있는 점이 생긴다

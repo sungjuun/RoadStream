@@ -11,6 +11,7 @@
 #   8083  aggregator (/actuator)
 #   8084  api (제공 API, /swagger-ui.html, /actuator)
 #   8085  web (소통 상황 지도)
+#   3001  Grafana (감시 화면)
 #   9091  Prometheus (지표를 직접 질의할 때)
 #   5433  PostgreSQL + PostGIS (호스트에 이미 설치된 PostgreSQL 의 5432 와 겹치지 않게 5433)
 #   6380  Redis
@@ -267,6 +268,38 @@ services:
       interval: 10s
       timeout: 5s
       retries: 6
+
+  # 감시 화면. 화면과 데이터 연결은 모두 파일(grafana/)에서 읽으므로 볼륨이 없다. 컨테이너를 새로 만들어도 같은 화면이 나온다
+  grafana:
+    image: grafana/grafana:13.2.0
+    container_name: roadstream-grafana
+    mem_limit: 1g
+    ports:
+      - "127.0.0.1:3001:3000"
+      - "[::1]:3001:3000"
+    environment:
+      # 보는 것은 로그인 없이 된다(이 PC 에서만 열리는 주소다). 화면을 고칠 때만 admin 으로 로그인한다
+      GF_AUTH_ANONYMOUS_ENABLED: "true"
+      GF_AUTH_ANONYMOUS_ORG_ROLE: Viewer
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:?.env 에 GRAFANA_ADMIN_PASSWORD 를 설정한다}
+      # 첫 화면은 시작할 때 한 번만 읽는다. 화면 파일을 고치는 동안에는 /d/roadstream 을 본다
+      GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH: /etc/grafana/dashboards/roadstream.json
+      GF_USERS_DEFAULT_LANGUAGE: ko-KR
+      # 시작할 때 grafana.com 에서 플러그인을 내려받거나, 새 버전을 묻거나, 사용 통계를 보내지 않는다
+      GF_PLUGINS_PREINSTALL_DISABLED: "true"
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+      GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
+      GF_ANALYTICS_CHECK_FOR_PLUGIN_UPDATES: "false"
+    volumes:
+      - ./grafana/provisioning/datasources:/etc/grafana/provisioning/datasources:ro
+      - ./grafana/provisioning/dashboards:/etc/grafana/provisioning/dashboards:ro
+      - ./grafana/dashboards:/etc/grafana/dashboards:ro
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://localhost:3000/api/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 30s
 
 volumes:
   kafka-data:
