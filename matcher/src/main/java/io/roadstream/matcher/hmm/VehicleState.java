@@ -38,8 +38,10 @@ public final class VehicleState {
 		return layers.size() - (firstDecided ? 1 : 0);
 	}
 
-	boolean hasSeen(long tsMs) {
-		return path.containsKey(tsMs) || layers.stream().anyMatch(l -> l.tsMs() == tsMs)
-				|| waiting.stream().anyMatch(w -> w.tsMs() == tsMs);
+	/** 측정 시각이 tsMs 에서 toleranceMs 안쪽인 점을 이미 받았는가. */
+	boolean hasSeenNear(long tsMs, long toleranceMs) {
+		return !path.subMap(tsMs - toleranceMs, false, tsMs + toleranceMs, false).isEmpty()
+				|| layers.stream().anyMatch(l -> Math.abs(l.tsMs() - tsMs) < toleranceMs)
+				|| waiting.stream().anyMatch(w -> Math.abs(w.tsMs() - tsMs) < toleranceMs);
 	}
 }

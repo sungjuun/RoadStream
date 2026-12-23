@@ -6,6 +6,7 @@
 #   9094  Kafka (호스트에서 접속: localhost:9094)   ※ 컨테이너끼리는 kafka:9092
 #   8080  collector (수집 API, /swagger-ui.html, /actuator)
 #   8081  Kafka UI (토픽·메시지 확인)
+#   8082  matcher (/actuator)
 #   5433  PostgreSQL + PostGIS (호스트에 이미 설치된 PostgreSQL 의 5432 와 겹치지 않게 5433)
 name: roadstream
 
@@ -117,6 +118,33 @@ services:
     depends_on:
       postgres:
         condition: service_healthy
+
+  matcher:
+    build:
+      context: ../matcher
+    image: roadstream/matcher:dev
+    container_name: roadstream-matcher
+    ports:
+      - "8082:8082"
+    environment:
+      KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+      NETWORK_DB_URL: jdbc:postgresql://postgres:5432/roadstream
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?.env 에 POSTGRES_PASSWORD 를 설정한다}
+    depends_on:
+      kafka:
+        condition: service_healthy
+      # 읽을 토픽(gps.raw.v1)을 수집기가 만든다
+      collector:
+        condition: service_healthy
+      # 도로망은 시작할 때 한 번만 읽는다. 도로망을 다시 적재했으면 matcher 도 다시 시작한다
+      network-loader:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://localhost:8082/actuator/health/readiness | grep -q UP"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 30s
 
 volumes:
   kafka-data:

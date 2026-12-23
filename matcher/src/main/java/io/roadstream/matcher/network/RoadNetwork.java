@@ -1,6 +1,7 @@
 package io.roadstream.matcher.network;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
@@ -21,10 +22,12 @@ public final class RoadNetwork {
 	private final LocalProjection projection;
 	private final STRtree index = new STRtree(); // 사각형 범위로 링크를 찾는 공간 인덱스. 전체 링크를 훑지 않게 한다
 	private final RouteDistances routes;
+	private final long fingerprint;
 
-	private RoadNetwork(List<RoadLink> links, LocalProjection projection, int nodeCount) {
+	private RoadNetwork(List<RoadLink> links, LocalProjection projection, int nodeCount, long fingerprint) {
 		this.links = List.copyOf(links);
 		this.projection = projection;
+		this.fingerprint = fingerprint;
 		this.routes = new RouteDistances(this.links, nodeCount);
 		for (RoadLink link : this.links) {
 			index.insert(new Envelope(link.minX(), link.maxX(), link.minY(), link.maxY()), link);
@@ -54,7 +57,22 @@ public final class RoadNetwork {
 			int to = nodes.computeIfAbsent(shape.toNode(), id -> nodes.size());
 			links.add(new RoadLink(links.size(), shape.linkId(), from, to, x, y));
 		}
-		return new RoadNetwork(links, projection, nodes.size());
+		return new RoadNetwork(links, projection, nodes.size(), fingerprint(sorted));
+	}
+
+	private static long fingerprint(List<LinkShape> sorted) {
+		long hash = 1;
+		for (LinkShape shape : sorted) {
+			hash = 31 * hash + shape.linkId().hashCode();
+			hash = 31 * hash + Arrays.hashCode(shape.lon());
+			hash = 31 * hash + Arrays.hashCode(shape.lat());
+		}
+		return hash;
+	}
+
+	/** 링크 구성과 형상이 같으면 같은 값. 링크 번호로 저장해 둔 상태를 다른 도로망에서 잘못 읽지 않게 확인하는 데 쓴다. */
+	public long fingerprint() {
+		return fingerprint;
 	}
 
 	public LocalProjection projection() {

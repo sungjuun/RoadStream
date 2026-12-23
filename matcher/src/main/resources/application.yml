@@ -1,0 +1,66 @@
+spring:
+  application:
+    name: matcher
+  kafka:
+    bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:localhost:9094}
+    streams:
+      # 소비자 그룹 이름이자 상태 백업 토픽 이름의 앞부분. 바꾸면 처음부터 다시 읽는다
+      application-id: roadstream-matcher
+      # 백업 토픽의 복제 수. 로컬은 브로커가 1대다
+      replication-factor: 1
+      state-store-cache-max-size: 32MB
+      # 종료할 때 소비자 그룹에서 바로 빠진다. 기본값(false)이면 다시 띄워도 브로커가 옛 멤버를
+      # session.timeout.ms 만큼 기다리느라 그동안 매칭이 멈춘다
+      leave-group-on-close: true
+      properties:
+        # 결과·상태·읽은 위치를 트랜잭션 하나로 저장한다. 따로 저장하면 상태에는 "내보냄"으로 남았는데
+        # 결과는 사라지는 일이 생기고, 다시 읽은 점은 중복으로 버려져 영영 유실된다
+        processing.guarantee: exactly_once_v2
+        # 트랜잭션을 끝내는 간격. 이만큼 결과가 늦게 보이는 대신 상태 백업 횟수가 준다
+        commit.interval.ms: 1000
+        num.stream.threads: ${MATCHER_THREADS:2}
+        # 읽을 수 없는 메시지나 처리 중 오류 한 건이 전체를 멈추지 않게, 기록하고 건너뛴다
+        deserialization.exception.handler: org.apache.kafka.streams.errors.LogAndContinueExceptionHandler
+        processing.exception.handler: org.apache.kafka.streams.errors.LogAndContinueProcessingExceptionHandler
+        # 이름을 정하지 않은 내부 토픽이 생기면 시작을 거부한다. 자동으로 붙은 이름은 코드를 고치면 바뀌어 상태를 잃는다
+        ensure.explicit.internal.resource.naming: true
+        producer.compression.type: lz4
+        # 갑자기 죽었을 때 다른 인스턴스가 이어받기까지 기다리는 시간 (기본 45초)
+        consumer.session.timeout.ms: 15000
+
+server:
+  port: 8082
+  shutdown: graceful
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health, info, metrics, prometheus
+  endpoint:
+    health:
+      show-details: always
+      probes:
+        enabled: true
+      # 매칭이 돌고 있지 않으면 readiness 가 503 이 된다
+      group:
+        readiness:
+          include: readinessState, stream
+
+roadstream:
+  matcher:
+    lag: 30s
+    max-gap: 60s
+    late-limit: 3m
+    silence: 60s
+    network:
+      url: ${NETWORK_DB_URL:jdbc:postgresql://localhost:5433/roadstream}
+      username: ${NETWORK_DB_USERNAME:roadstream}
+      # 값은 저장소 루트 .env 의 POSTGRES_PASSWORD
+      password: ${POSTGRES_PASSWORD:}
+    topics:
+      raw: gps.raw.v1
+      matched: gps.matched.v1
+      partitions: 6
+      replicas: 1
+      retention: 3d

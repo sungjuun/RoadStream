@@ -34,6 +34,12 @@ public final class VehicleMatcher {
 		public static final Timing DEFAULT = new Timing(Duration.ofSeconds(30), Duration.ofSeconds(60), Duration.ofMinutes(3));
 	}
 
+	/**
+	 * 앞 점에서 이만큼 지나지 않은 점은 중복으로 보고 버린다. 1초에 한 점씩 오는 데이터에는 영향이 없다.
+	 * 이 하한이 없으면 고장 난 단말이 점을 쏟아낼 때 상태가 끝없이 커져, 저장에 실패하고 다른 차량까지 멈춘다.
+	 */
+	private static final long MIN_INTERVAL_MS = 500;
+
 	private final RoadNetwork network;
 	private final HmmParams params;
 	private final HmmModel model;
@@ -57,7 +63,7 @@ public final class VehicleMatcher {
 		List<MatchedPoint> decided = new ArrayList<>();
 		double x = network.projection().x(gps.lon());
 		double y = network.projection().y(gps.lat());
-		if (gps.tsMs() <= state.latestTsMs) {
+		if (gps.tsMs() < state.latestTsMs + MIN_INTERVAL_MS) {
 			addLate(state, new LatePoint(gps.tsMs(), x, y, gps.speedKmh()));
 		} else {
 			state.latestTsMs = gps.tsMs();
@@ -172,7 +178,7 @@ public final class VehicleMatcher {
 	private void addLate(VehicleState state, LatePoint point) {
 		if (point.tsMs() < state.latestTsMs - lateLimitMs) {
 			events.accept(MatchEvent.TOO_LATE);
-		} else if (state.hasSeen(point.tsMs())) {
+		} else if (state.hasSeenNear(point.tsMs(), MIN_INTERVAL_MS)) {
 			events.accept(MatchEvent.DUPLICATE);
 		} else {
 			state.waiting.add(point);

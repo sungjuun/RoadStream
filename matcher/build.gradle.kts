@@ -46,6 +46,8 @@ dependencies {
 
 tasks.withType<Test> {
 	useJUnitPlatform()
+	// 컨테이너를 띄우는 통합 테스트가 오래 걸려, 나머지 테스트와 동시에 돌린다
+	maxParallelForks = 2
 }
 
 tasks.withType<JavaCompile> {
