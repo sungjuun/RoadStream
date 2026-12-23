@@ -8,7 +8,9 @@ spring:
       application-id: roadstream-matcher
       # 백업 토픽의 복제 수. 로컬은 브로커가 1대다
       replication-factor: 1
-      state-store-cache-max-size: 32MB
+      # 커밋 사이에 여러 번 바뀐 차량 상태를 모아 마지막 것만 백업하는 캐시. 전체 상태(차량당 약 5KB)가 다 들어가지 않으면
+      # 밀려난 상태를 점마다 백업하느라 처리량이 1/3 로 준다 (docs/metrics.md). 1만 대(50MB)에 여유를 둔 값이다
+      state-store-cache-max-size: 128MB
       # 종료할 때 소비자 그룹에서 바로 빠진다. 기본값(false)이면 다시 띄워도 브로커가 옛 멤버를
       # session.timeout.ms 만큼 기다리느라 그동안 매칭이 멈춘다
       leave-group-on-close: true
