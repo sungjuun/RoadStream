@@ -9,6 +9,7 @@
 #   8082  matcher (/actuator)
 #   8083  aggregator (/actuator)
 #   8084  api (제공 API, /swagger-ui.html, /actuator)
+#   8085  web (소통 상황 지도)
 #   5433  PostgreSQL + PostGIS (호스트에 이미 설치된 PostgreSQL 의 5432 와 겹치지 않게 5433)
 #   6380  Redis (이 PC 에서만 접속할 수 있다. 비밀번호가 없어 네트워크에는 열지 않는다)
 #
@@ -222,6 +223,22 @@ services:
       timeout: 5s
       retries: 12
       start_period: 30s
+
+  web:
+    build:
+      context: ../web
+    image: roadstream/web:dev
+    container_name: roadstream-web
+    ports:
+      - "8085:80"
+    depends_on:
+      api:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1/"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
 
 volumes:
   kafka-data:
