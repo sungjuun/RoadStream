@@ -1,0 +1,32 @@
+# 부하 측정용 덧붙임 설정. infra/docker-compose.yml 뒤에 -f 로 붙여 쓴다 (사용법은 collector/README.md).
+# 프로젝트 이름이 달라 볼륨도 따로 생긴다. 측정용 데이터가 개발용 토픽에 섞이지 않는다.
+#
+# 수집기를 CPU 2개(서로 다른 물리 코어)에 고정하고, Kafka 와 k6 는 나머지 CPU 로 떼어 서로 방해하지 않게 한다.
+# 시간 한도(cpus: 2)로 제한하면 안 된다. 잠깐 밀리는 순간 여러 CPU 에서 한꺼번에 돌다 한도를 다 쓰고 멈추기를
+# 반복해, 처리량이 절반 가까이까지 떨어진다 (docs/metrics.md 2026-12-23 측정).
+# CPU 번호는 논리 CPU 12개인 PC 기준이다. 다른 PC 에서는 cpuset 을 맞게 고친다.
+name: roadstream-load
+
+services:
+  kafka:
+    cpuset: "4-11"
+    # 쌓이는 로그가 파일 캐시로 PC 메모리를 다 차지하지 않게 막는다
+    mem_limit: 2g
+
+  collector:
+    cpuset: "0,2"
+    mem_limit: 2g
+
+  k6:
+    image: grafana/k6:2.4.0
+    profiles: [loadtest]
+    command: run --quiet /loadtest/ingest.js
+    cpuset: "4-11"
+    environment:
+      COLLECTOR_API_KEY: ${COLLECTOR_API_KEY:?.env 에 COLLECTOR_API_KEY 를 설정한다}
+    volumes:
+      # 상대 경로는 첫 번째 compose 파일(infra/) 기준이다
+      - ../collector/loadtest:/loadtest:ro
+    depends_on:
+      collector:
+        condition: service_healthy

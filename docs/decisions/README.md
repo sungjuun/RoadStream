@@ -16,3 +16,4 @@
 | [0009](0009-kafka-message-format.md) | Kafka 메시지 형식: 키·타임스탬프·값 | 2026-12-17 |
 | [0010](0010-at-least-once-delivery.md) | 전달 보장: at-least-once | 2026-12-17 |
 | [0011](0011-invalid-record-dlq.md) | 불량 레코드 DLQ 보관 | 2026-12-17 |
+| [0012](0012-load-test-method.md) | 부하 측정 방법: k6 고정 속도 전송, 수집기 CPU 고정 | 2026-12-23 |
