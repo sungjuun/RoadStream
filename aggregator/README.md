@@ -42,6 +42,12 @@ cd matcher; .\gradlew.bat exportMatched; cd ..     # 매칭 결과를 simulator/
 cd aggregator; .\gradlew.bat evaluate              # 다른 데이터는 -Pdata=<폴더>, 일부 차량만 쓰려면 -Pvehicles=100
 ```
 
+Windows 쪽 Java 가 막힌 PC 에서는 저장소 루트에서 둘을 한 번에 돌린다(약 1분). 매칭 결과를 남길 수 있게 데이터 폴더만 쓰기를 허용한다.
+
+```powershell
+docker run --rm -v "${PWD}:/repo:ro" -v "${PWD}/simulator/data:/repo/simulator/data" -v roadstream-gradle:/root/.gradle eclipse-temurin:17-jdk-noble sh -c "mkdir /tmp/r && cd /repo && cp -r matcher aggregator /tmp/r && ln -s /repo/simulator /tmp/r/simulator && cd /tmp/r/matcher && sh gradlew --no-daemon -q exportMatched && cd ../aggregator && sh gradlew --no-daemon -q evaluate"
+```
+
 ## 테스트
 
 ```powershell
@@ -54,8 +60,6 @@ Windows 쪽 Java 가 막힌 PC([collector/README.md](../collector/README.md) "�
 ```powershell
 docker run --rm -v "${PWD}:/repo:ro" -v roadstream-gradle:/root/.gradle -v /var/run/docker.sock:/var/run/docker.sock -e TESTCONTAINERS_HOST_OVERRIDE=host.docker.internal eclipse-temurin:17-jdk-noble sh -c "mkdir /tmp/r && cd /repo && cp -r aggregator infra /tmp/r && ln -s /repo/simulator /tmp/r/simulator && cd /tmp/r/aggregator && sh gradlew --no-daemon test"
 ```
-
-마지막 `test` 를 `evaluate` 로 바꾸면 정확도 표가 나온다.
 
 | 테스트 | 범위 | Docker |
 |---|---|---|
