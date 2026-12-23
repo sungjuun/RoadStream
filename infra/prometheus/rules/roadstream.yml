@@ -1,0 +1,78 @@
+# 경보 규칙. 울리면 감시 화면 맨 위에 나온다. 시험은 tests/roadstream.yml, 기준을 정한 이유는 ADR 0024 에 있다.
+#
+#   증상 — 이용자가 겪는 문제다. 원인을 몰라도 울린다: 값이 오래됨, API 이상
+#   원인 — 어느 부품이 문제인지 알려 준다. 증상보다 먼저 울려, 이용자가 알기 전에 고칠 시간을 준다: 나머지 셋
+#
+# 모두 1분 이어져야 울린다. 재시작처럼 잠깐 스치는 일에 울리면 곧 아무도 경보를 보지 않게 된다.
+groups:
+  - name: roadstream
+    rules:
+      # 구간이 끝나고 70초 뒤에 다음 구간으로 넘어가므로, 정상이면 길어야 370초다.
+      # 6분 전에 들어온 점은 늦어도 10초 뒤면 보여야 한다(구간이 끝날 때까지 최대 5분 + 70초). 그래서 6분 전에 점이 들어왔을 때만 본다.
+      # 이 조건이 없으면 차가 다니기 시작한 직후와 모두 멈춘 뒤에도 울린다. 저장에 실패해도 느는 received 로 세야 Kafka 가 멈춘 것도 잡는다.
+      - alert: 값이 오래됨
+        expr: |
+          time() - max(roadstream_api_window_end_seconds) > 400
+            and sum(increase(roadstream_gps_received_total[1m] offset 6m)) > 0
+        for: 1m
+        labels:
+          kind: 증상
+        annotations:
+          summary: '{{ if gt $value 86400.0 }}내주는 구간이 하나도 없다{{ else }}마지막 구간이 끝난 지 {{ printf "%.0f" $value }}초가 지났다{{ end }}'
+          description: 차는 위치를 보내는데 지도에 새 값이 나오지 않는다. "어디가 밀리는가"에서 먼저 막힌 단계를 찾는다.
+
+      - alert: API 이상
+        expr: |
+          sum by (job) (rate(http_server_requests_seconds_count{job=~"api|collector", uri=~"/api/.*", status=~"5.."}[1m]))
+            / sum by (job) (rate(http_server_requests_seconds_count{job=~"api|collector", uri=~"/api/.*"}[1m])) > 0.01
+        for: 1m
+        labels:
+          kind: 증상
+          reason: 실패
+        annotations:
+          summary: '{{ $labels.job }} 응답의 {{ humanizePercentage $value }} 가 실패한다'
+          description: 저장소나 Kafka 에 붙지 못하면 503 을 준다. docker logs roadstream-{{ $labels.job }} 에서 이유를 본다.
+
+      - alert: API 이상
+        expr: |
+          histogram_quantile(0.99, sum by (job, le) (rate(http_server_requests_seconds_bucket{job=~"api|collector", uri=~"/api/.*"}[1m]))) > 0.5
+        for: 1m
+        labels:
+          kind: 증상
+          reason: 느림
+        annotations:
+          summary: '{{ $labels.job }} 응답 100번 중 1번이 {{ printf "%.1f" $value }}초 넘게 걸린다'
+          description: 요청이 몰렸는지(초당 요청, 스레드), 저장소가 느린지 본다.
+
+      # Kafka 는 지표를 모으는 대상이 아니라 up 이 없다. 대신 Kafka UI 가 Kafka 에 붙지 못하면 90초쯤 뒤부터 LAG 을 내지 않는 것으로 안다.
+      - alert: 서비스 죽음
+        expr: |
+          up == 0
+            or label_replace(absent(kafka_consumergroup_lag) and on() up{job="kafka-ui"} == 1, "job", "kafka", "", "")
+        for: 1m
+        labels:
+          kind: 원인
+        annotations:
+          summary: '{{ $labels.job }} 의 지표를 가져오지 못한다'
+          description: 'docker logs roadstream-{{ $labels.job }} 로 멈춘 이유를 보고 다시 띄운다.{{ if eq $labels.job "kafka-ui" }} 멈춘 동안에는 밀린 양을 알 수 없어 "저장이 밀림"과 "처리가 밀림"이 울리지 않는다.{{ end }}'
+
+      # 다 저장해도 0 이 아니라 6 이다(파티션 6개마다 트랜잭션이 끝났다는 표시가 하나씩 남는다). 새 구간이 나오면 링크 수만큼 한꺼번에
+      # 쌓이지만 곧 빠지므로, 1분 넘게 50 을 넘으면 저장소에 쓰지 못하고 있는 것이다.
+      - alert: 저장이 밀림
+        expr: sum by (consumergroup) (kafka_consumergroup_lag{consumergroup=~"roadstream-speed-.+"}) > 50
+        for: 1m
+        labels:
+          kind: 원인
+        annotations:
+          summary: '{{ $labels.consumergroup }} 가 저장하지 못한 값이 {{ printf "%.0f" $value }}개다'
+          description: 저장소(Redis, PostgreSQL)가 떠 있는지 본다. 되살리면 쌓인 값을 저절로 마저 저장한다. 3일이 지나면 Kafka 에서 지워진다.
+
+      # 차량 1,000대면 30초 치쯤이다. 평소에는 4천을 넘지 않는다. 차량을 크게 늘리면 이 기준도 올린다.
+      - alert: 처리가 밀림
+        expr: sum by (consumergroup) (kafka_consumergroup_lag{consumergroup=~"roadstream-(matcher|aggregator)"}) > 30000
+        for: 1m
+        labels:
+          kind: 원인
+        annotations:
+          summary: '{{ $labels.consumergroup }} 가 처리하지 못한 점이 {{ printf "%.0f" $value }}개다'
+          description: 멈췄으면 다시 띄운다. 떠 있는데도 늘면 들어오는 양이 처리할 수 있는 양을 넘은 것이다.

@@ -17,12 +17,140 @@
     "list": []
   },
   "annotations": {
-    "list": []
+    "list": [
+      {
+        "name": "울린 경보",
+        "datasource": {
+          "type": "prometheus",
+          "uid": "prometheus"
+        },
+        "enable": true,
+        "iconColor": "#dc3c3d",
+        "target": {
+          "refId": "Anno",
+          "expr": "ALERTS{alertstate=\"firing\"}",
+          "interval": "15s"
+        },
+        "titleFormat": "{{alertname}}",
+        "textFormat": "{{job}} {{consumergroup}} {{reason}}"
+      }
+    ]
   },
   "links": [],
   "panels": [
     {
       "id": 1,
+      "type": "table",
+      "title": "울리는 경보",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "description": "1분 넘게 이어진 문제. 규칙과 그때 볼 것은 infra/README.md 에 있다.",
+      "links": [
+        {
+          "title": "무엇을 볼지 (Prometheus)",
+          "url": "http://localhost:9091/alerts",
+          "targetBlank": true
+        }
+      ],
+      "gridPos": {
+        "h": 5,
+        "w": 24,
+        "x": 0,
+        "y": 0
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "max by (alertname, target, reason, kind) (label_replace(label_replace((time() - ALERTS_FOR_STATE) and ignoring(alertstate) ALERTS{alertstate=\"firing\"}, \"target\", \"$1\", \"job\", \"(.+)\"), \"target\", \"$1\", \"consumergroup\", \"(.+)\"))",
+          "format": "table",
+          "instant": true,
+          "range": false
+        }
+      ],
+      "transformations": [
+        {
+          "id": "organize",
+          "options": {
+            "excludeByName": {
+              "Time": true
+            },
+            "indexByName": {
+              "alertname": 0,
+              "target": 1,
+              "reason": 2,
+              "kind": 3,
+              "Value": 4
+            },
+            "renameByName": {
+              "alertname": "경보",
+              "target": "대상",
+              "reason": "이유",
+              "kind": "종류",
+              "Value": "이어진 시간"
+            }
+          }
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "noValue": "없음",
+          "custom": {
+            "align": "left"
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "경보"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#dc3c3d"
+                }
+              },
+              {
+                "id": "custom.cellOptions",
+                "value": {
+                  "type": "color-text"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "이어진 시간"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "s"
+              },
+              {
+                "id": "decimals",
+                "value": 0
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "showHeader": true,
+        "cellHeight": "sm"
+      }
+    },
+    {
+      "id": 2,
       "type": "row",
       "title": "값이 제때 나오는가",
       "collapsed": false,
@@ -30,12 +158,12 @@
         "h": 1,
         "w": 24,
         "x": 0,
-        "y": 0
+        "y": 5
       },
       "panels": []
     },
     {
-      "id": 2,
+      "id": 3,
       "type": "stat",
       "title": "내주는 구간이 끝난 지",
       "datasource": {
@@ -47,7 +175,7 @@
         "h": 7,
         "w": 5,
         "x": 0,
-        "y": 1
+        "y": 6
       },
       "targets": [
         {
@@ -101,7 +229,7 @@
       }
     },
     {
-      "id": 3,
+      "id": 4,
       "type": "timeseries",
       "title": "구간이 끝난 뒤 지난 시간",
       "description": "새 구간으로 넘어갈 때마다 70초쯤으로 떨어진다. 점선(400초)을 넘으면 새 구간이 제때 나오지 않은 것이다.",
@@ -113,7 +241,7 @@
         "h": 7,
         "w": 11,
         "x": 5,
-        "y": 1
+        "y": 6
       },
       "targets": [
         {
@@ -194,7 +322,7 @@
       }
     },
     {
-      "id": 4,
+      "id": 5,
       "type": "timeseries",
       "title": "값이 있는 링크 수",
       "description": "내주는 구간에서 차가 지나간 링크 수(마포구 전체 774개). 차는 그대로인데 갑자기 줄면 일부만 처리되고 있는 것이다.",
@@ -206,7 +334,7 @@
         "h": 7,
         "w": 8,
         "x": 16,
-        "y": 1
+        "y": 6
       },
       "targets": [
         {
@@ -284,7 +412,7 @@
       }
     },
     {
-      "id": 5,
+      "id": 6,
       "type": "row",
       "title": "어디가 밀리는가",
       "collapsed": false,
@@ -292,12 +420,12 @@
         "h": 1,
         "w": 24,
         "x": 0,
-        "y": 8
+        "y": 13
       },
       "panels": []
     },
     {
-      "id": 6,
+      "id": 7,
       "type": "timeseries",
       "title": "단계마다 초당 처리한 점",
       "description": "세 선이 겹쳐 있으면 들어온 만큼 처리하고 있는 것이다. 뒤 단계의 선만 내려가면 그 단계가 막혔다.",
@@ -309,7 +437,7 @@
         "h": 7,
         "w": 8,
         "x": 0,
-        "y": 9
+        "y": 14
       },
       "targets": [
         {
@@ -433,7 +561,7 @@
       }
     },
     {
-      "id": 7,
+      "id": 8,
       "type": "timeseries",
       "title": "처리를 기다리는 점 (맵매칭·집계)",
       "description": "아직 읽지 않은 점의 수. 차량 1,000대일 때 평소 맵매칭 1천, 집계 4천을 넘지 않는다. 점선은 경보 기준 30,000 이다.",
@@ -445,7 +573,7 @@
         "h": 7,
         "w": 8,
         "x": 8,
-        "y": 9
+        "y": 14
       },
       "targets": [
         {
@@ -550,7 +678,7 @@
       }
     },
     {
-      "id": 8,
+      "id": 9,
       "type": "timeseries",
       "title": "저장을 기다리는 값 (Redis·PostgreSQL)",
       "description": "평소에도 0 이 아니라 6 이다. 파티션 6개마다 트랜잭션이 끝났다는 표시가 하나씩 남아서다. 점선은 경보 기준 50 이다.",
@@ -562,7 +690,7 @@
         "h": 7,
         "w": 8,
         "x": 16,
-        "y": 9
+        "y": 14
       },
       "targets": [
         {
@@ -667,7 +795,7 @@
       }
     },
     {
-      "id": 9,
+      "id": 10,
       "type": "row",
       "title": "버려지는 점이 있는가",
       "collapsed": false,
@@ -675,12 +803,12 @@
         "h": 1,
         "w": 24,
         "x": 0,
-        "y": 16
+        "y": 21
       },
       "panels": []
     },
     {
-      "id": 10,
+      "id": 11,
       "type": "timeseries",
       "title": "수집기가 저장하지 못한 점 (초당)",
       "description": "형식이 틀렸거나 서비스 지역 밖이라 거절한 점은 이유별로 나온다. 이유 없이 전체만 오르면 Kafka 에 저장하지 못한 것이다.",
@@ -692,7 +820,7 @@
         "h": 6,
         "w": 12,
         "x": 0,
-        "y": 17
+        "y": 22
       },
       "targets": [
         {
@@ -778,7 +906,7 @@
       }
     },
     {
-      "id": 11,
+      "id": 12,
       "type": "timeseries",
       "title": "맵매칭과 집계에서 버린 점 (초당)",
       "description": "너무 늦은 점은 맵매칭이 경로를 기억하는 시간이나 집계가 값을 고치는 기한(1시간)을 넘긴 것이다. 같은 점은 수집기가 다시 보낸 것이라 버려도 된다.",
@@ -790,7 +918,7 @@
         "h": 6,
         "w": 12,
         "x": 12,
-        "y": 17
+        "y": 22
       },
       "targets": [
         {
@@ -939,7 +1067,7 @@
       }
     },
     {
-      "id": 12,
+      "id": 13,
       "type": "row",
       "title": "제공 API 가 잘 응답하는가",
       "collapsed": false,
@@ -947,12 +1075,12 @@
         "h": 1,
         "w": 24,
         "x": 0,
-        "y": 23
+        "y": 28
       },
       "panels": []
     },
     {
-      "id": 13,
+      "id": 14,
       "type": "timeseries",
       "title": "초당 요청",
       "description": "종류별 요청 수. 상태 확인과 지표 수집(/actuator)은 뺐다.",
@@ -964,7 +1092,7 @@
         "h": 7,
         "w": 6,
         "x": 0,
-        "y": 24
+        "y": 29
       },
       "targets": [
         {
@@ -1087,7 +1215,7 @@
       }
     },
     {
-      "id": 14,
+      "id": 15,
       "type": "timeseries",
       "title": "응답 시간",
       "description": "p99 는 100번 중 가장 느린 1번이 걸린 시간이다. 스레드가 모자라 줄을 선 시간은 들어 있지 않으므로 오른쪽의 스레드와 함께 본다. 점선은 경보 기준 0.5초다.",
@@ -1099,7 +1227,7 @@
         "h": 7,
         "w": 6,
         "x": 6,
-        "y": 24
+        "y": 29
       },
       "targets": [
         {
@@ -1209,7 +1337,7 @@
       }
     },
     {
-      "id": 15,
+      "id": 16,
       "type": "timeseries",
       "title": "실패한 응답의 비율",
       "description": "5xx 응답이 차지하는 비율. 점선은 경보 기준 1% 다.",
@@ -1221,7 +1349,7 @@
         "h": 7,
         "w": 6,
         "x": 12,
-        "y": 24
+        "y": 29
       },
       "targets": [
         {
@@ -1302,7 +1430,7 @@
       }
     },
     {
-      "id": 16,
+      "id": 17,
       "type": "timeseries",
       "title": "요청을 처리하는 스레드",
       "description": "한도에 닿으면 새 요청은 줄을 서서 기다린다.",
@@ -1314,7 +1442,7 @@
         "h": 7,
         "w": 6,
         "x": 18,
-        "y": 24
+        "y": 29
       },
       "targets": [
         {

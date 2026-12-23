@@ -1,0 +1,61 @@
+# infra — 로컬 실행과 감시
+
+| 폴더 | 내용 |
+|---|---|
+| `docker-compose.yml` | 모든 서비스. 띄우는 방법은 [저장소 README](../README.md) 의 "한 번에 띄우기"에 있다 |
+| `db/` | PostgreSQL 표 만들기, 도로망 적재 |
+| `prometheus/` | 지표 모으기, 경보 규칙(`rules/`)과 그 시험(`tests/`) |
+| `grafana/` | 감시 화면(`dashboards/`)과 데이터 연결(`provisioning/`) |
+
+```
+수집기 · 맵매칭 · 집계 · 제공 API  /actuator/prometheus ─┐ 15초마다
+Kafka UI (소비자 그룹의 LAG)       /metrics ────────────┴▶ Prometheus ─┬▶ 경보 규칙
+                                                          (15일 보관)  └▶ Grafana 화면
+```
+
+설계 결정: [0024 감시와 경보](../docs/decisions/0024-monitoring-and-alerts.md)
+
+## 감시 화면
+
+http://localhost:3001 을 연다. 보는 것은 로그인 없이 된다. 맨 위에 울리는 경보가 나오고, 그 아래로 네 가지 물음에 차례로 답한다.
+
+| 물음 | 보는 것 | 평소 (차량 1,000대) |
+|---|---|---|
+| 값이 제때 나오는가 | 제공 API 가 내주는 구간이 끝난 지 얼마나 됐는지, 값이 있는 링크 수 | 70~370초, 650~710개 |
+| 어디가 밀리는가 | 단계마다 초당 처리한 점, 아직 처리하거나 저장하지 못한 양(LAG) | 세 단계 모두 965개, 맵매칭 1천·집계 4천 이하, 저장 6 |
+| 버려지는 점이 있는가 | 수집기가 거절한 점(이유별), 맵매칭과 집계가 버린 점 | 0 |
+| 제공 API 가 잘 응답하는가 | 초당 요청, 응답 시간, 실패 비율, 스레드 | 실패 0% |
+
+경보가 울린 시간은 모든 그래프에 붉게 칠해진다. 붉은 곳에서 어느 선이 먼저 꺾였는지 보면 원인을 찾기 쉽다.
+
+화면을 고칠 때는 `admin` 과 `.env` 의 `GRAFANA_ADMIN_PASSWORD` 로 로그인해 고친 뒤, 내보내기(Export)로 받은 JSON 을
+`grafana/dashboards/roadstream.json` 에 덮어쓴다. 15초 안에 http://localhost:3001/d/roadstream 에 반영된다.
+파일이 원본이라 화면에서 바로 저장할 수는 없다.
+
+## 경보
+
+모두 1분 이어져야 울리고, 문제가 사라지면 저절로 풀린다. 지금은 화면에만 띄우고 메시지로 보내지는 않는다.
+
+| 경보 | 종류 | 울리는 때 | 먼저 볼 것 |
+|---|---|---|---|
+| 값이 오래됨 | 증상 | 차는 위치를 보내는데, 내주는 구간이 끝난 지 400초가 넘었다 | 함께 울린 원인 경보. 없으면 "어디가 밀리는가"에서 먼저 내려간 단계 |
+| API 이상 | 증상 | 제공 API 나 수집기의 응답이 1% 넘게 실패하거나, 100번 중 1번이 0.5초 넘게 걸린다 | `docker logs roadstream-api` 또는 `roadstream-collector`. 수집기만 실패하면 Kafka |
+| 서비스 죽음 | 원인 | 지표를 가져오지 못한다. Kafka 는 LAG 이 사라진 것으로 안다 | `docker logs roadstream-<이름>` 으로 이유를 보고 `docker start` |
+| 저장이 밀림 | 원인 | Redis 나 PostgreSQL 에 쓰지 못한 값이 50개를 넘었다 | 그 저장소가 떠 있는지. 되살리면 밀린 값을 저절로 마저 저장한다 |
+| 처리가 밀림 | 원인 | 맵매칭이나 집계가 처리하지 못한 점이 30,000개를 넘었다 | 멈췄으면 다시 띄운다. 떠 있으면 들어오는 양이 처리할 수 있는 양을 넘은 것이다 |
+
+Kafka 가 멈추면 차가 다니는 동안에는 수집기의 "API 이상"이 먼저 울린다. Kafka UI 는 Kafka 에 붙지 못해도 90초쯤은 마지막 LAG 을
+그대로 내보내 화면에서는 멀쩡해 보인다. 그 뒤로는 LAG 이 사라지는데, 이때 "서비스 죽음"이 `kafka` 라는 이름으로 울린다.
+
+규칙의 문장과 그때 볼 것은 http://localhost:9091/alerts 에서도 볼 수 있다.
+
+## 경보 규칙 시험
+
+지표가 어떻게 움직이면 언제 울리고 언제 울리지 않아야 하는지를 [prometheus/tests/roadstream.yml](prometheus/tests/roadstream.yml) 에
+적어 두고 Prometheus 에 들어 있는 `promtool` 로 확인한다. 규칙을 고치면 저장소 루트에서 돌린다 (1초).
+
+```powershell
+docker run --rm -v "${PWD}/infra/prometheus:/etc/prometheus:ro" --entrypoint promtool prom/prometheus:v3.14.0 test rules /etc/prometheus/tests/roadstream.yml
+```
+
+띄워 둔 Prometheus 에는 다시 시작해야 반영된다: `docker restart roadstream-prometheus`
