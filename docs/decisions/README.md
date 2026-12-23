@@ -22,3 +22,4 @@
 | [0015](0015-kafka-streams-exactly-once.md) | 맵매칭 실시간 처리: Kafka Streams, 메모리 상태, exactly-once | 2026-12-23 |
 | [0016](0016-road-network-in-postgis.md) | 도로망: PostGIS 를 기준 데이터로, 맵매칭은 시작할 때 읽기 | 2026-12-23 |
 | [0017](0017-matched-message-format.md) | 매칭 결과 형식: 링크와 링크 안의 위치 | 2026-12-23 |
+| [0018](0018-representative-speed.md) | 대표속도: 5분 동안 매칭된 점 속도의 산술평균 | 2026-12-23 |

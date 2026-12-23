@@ -4,6 +4,7 @@ import java.io.IOException;
 import java.nio.file.Path;
 import java.time.OffsetDateTime;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -44,29 +45,41 @@ final class Truth {
 	private record Position(long tsMs, String linkId, double offsetM) {
 	}
 
+	private static final Comparator<Position> BY_TIME = Comparator.comparingLong(Position::tsMs);
+
 	private record Step(Link link, double meters) {
 	}
 
 	private final RoadLinks links;
+	private final Map<String, List<Position>> tracks = new HashMap<>(); // 차량마다 시간 순서로
 	private final Map<LinkWindow, Travel> travels = new HashMap<>();
 
 	private Truth(RoadLinks links) {
 		this.links = links;
 	}
 
-	static Map<LinkWindow, Travel> read(Path file, RoadLinks links) throws IOException {
-		Map<String, List<Position>> vehicles = new HashMap<>();
-		JsonLines.forEach(file, row -> vehicles.computeIfAbsent(row.get("vehicle_id").asString(), id -> new ArrayList<>())
+	static Truth read(Path file, RoadLinks links) throws IOException {
+		Truth truth = new Truth(links);
+		JsonLines.forEach(file, row -> truth.tracks.computeIfAbsent(row.get("vehicle_id").asString(), id -> new ArrayList<>())
 				.add(new Position(OffsetDateTime.parse(row.get("ts").asString()).toInstant().toEpochMilli(),
 						row.get("link_id").asString(), row.get("offset_m").asDouble())));
-		Truth truth = new Truth(links);
-		for (List<Position> track : vehicles.values()) {
-			track.sort(Comparator.comparingLong(Position::tsMs));
+		for (List<Position> track : truth.tracks.values()) {
+			track.sort(BY_TIME);
 			for (int i = 1; i < track.size(); i++) {
 				truth.add(track.get(i - 1), track.get(i));
 			}
 		}
-		return truth.travels;
+		return truth;
+	}
+
+	Map<LinkWindow, Travel> travels() {
+		return travels;
+	}
+
+	/** 그 시각에 차가 실제로 있던 링크. */
+	String linkAt(String vehicleId, long tsMs) {
+		List<Position> track = tracks.get(vehicleId);
+		return track.get(Collections.binarySearch(track, new Position(tsMs, "", 0), BY_TIME)).linkId;
 	}
 
 	/** 이어진 두 위치 사이의 거리와 시간을 지나간 링크에 나눠 더한다. 시간은 거리에 비례해 나눈다. */

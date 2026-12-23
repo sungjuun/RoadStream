@@ -49,5 +49,6 @@ tasks.register<JavaExec>("evaluate") {
 	classpath = evalSources.runtimeClasspath
 	mainClass = "io.roadstream.aggregator.eval.EvaluateMain"
 	args("../simulator/data/network/links.geojson", (findProperty("data") ?: "../simulator/data/output").toString())
+	findProperty("vehicles")?.let { args(it.toString()) } // 일부 차량의 점만 쓴다: -Pvehicles=100
 	jvmArgs("-Dstdout.encoding=UTF-8", "-Dfile.encoding=UTF-8")
 }

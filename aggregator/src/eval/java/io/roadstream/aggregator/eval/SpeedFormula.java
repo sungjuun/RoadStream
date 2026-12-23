@@ -13,10 +13,10 @@ import java.util.stream.Collectors;
  */
 enum SpeedFormula {
 
-	POINT_MEAN("점 속도 산술평균") {
+	POINT_MEAN("점 속도 산술평균 (채택)") {
 		@Override
 		double speedKmh(List<MatchedPoint> points) {
-			return mean(points);
+			return MatchedPoint.total(points).speedKmh(); // 운영 코드 그대로
 		}
 	},
 

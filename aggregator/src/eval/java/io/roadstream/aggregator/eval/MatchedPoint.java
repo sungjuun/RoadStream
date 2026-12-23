@@ -9,6 +9,7 @@ import java.util.Map;
 import java.util.stream.Collectors;
 
 import io.roadstream.aggregator.speed.LinkWindow;
+import io.roadstream.aggregator.speed.SpeedTotal;
 
 /**
  * 맵매칭 결과 파일(matched.jsonl)의 한 점. 형식은 gps.matched.v1 과 같다.
@@ -30,6 +31,17 @@ record MatchedPoint(String vehicleId, long tsMs, String linkId, double offsetM, 
 		return points.stream()
 				.sorted(Comparator.comparing(MatchedPoint::vehicleId).thenComparingLong(MatchedPoint::tsMs))
 				.collect(Collectors.groupingBy(MatchedPoint::window));
+	}
+
+	MatchedPoint onLink(String otherLinkId) {
+		return new MatchedPoint(vehicleId, tsMs, otherLinkId, offsetM, speedKmh, matchedTsMs);
+	}
+
+	/** 한 구간의 점을 운영과 같은 코드로 합한다. */
+	static SpeedTotal total(List<MatchedPoint> points) {
+		SpeedTotal total = new SpeedTotal();
+		points.forEach(p -> total.add(p.vehicleId(), p.speedKmh()));
+		return total;
 	}
 
 	LinkWindow window() {

@@ -76,7 +76,7 @@ class TruthTest {
 	}
 
 	private Map<LinkWindow, Travel> read(String... rows) throws IOException {
-		return Truth.read(Files.write(folder.resolve("truth.jsonl"), List.of(rows)), LINKS);
+		return Truth.read(Files.write(folder.resolve("truth.jsonl"), List.of(rows)), LINKS).travels();
 	}
 
 	private static String row(String vehicle, int second, String link, double offset) {
