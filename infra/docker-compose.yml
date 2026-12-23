@@ -7,7 +7,12 @@
 #   8080  collector (수집 API, /swagger-ui.html, /actuator)
 #   8081  Kafka UI (토픽·메시지 확인)
 #   8082  matcher (/actuator)
+#   8083  aggregator (/actuator)
 #   5433  PostgreSQL + PostGIS (호스트에 이미 설치된 PostgreSQL 의 5432 와 겹치지 않게 5433)
+#   6380  Redis (이 PC 에서만 접속할 수 있다. 비밀번호가 없어 네트워크에는 열지 않는다)
+#
+# 메모리: 자바 컨테이너는 한도의 75% 까지 힙을 쓴다(Dockerfile). 한도가 없으면 저마다 Docker 전체 메모리를 기준으로 잡으므로
+#         자바 컨테이너마다 mem_limit 을 둔다.
 name: roadstream
 
 services:
@@ -62,6 +67,7 @@ services:
       context: ../collector
     image: roadstream/collector:dev
     container_name: roadstream-collector
+    mem_limit: 1g
     ports:
       - "8080:8080"
     environment:
@@ -96,7 +102,20 @@ services:
       retries: 12
       start_period: 20s
 
-  # 도로망 적재. 한 번 실행하고 끝난다(Exited (0) 이 정상).
+  redis:
+    image: redis:8
+    container_name: roadstream-redis
+    ports:
+      - "127.0.0.1:6380:6379"
+    volumes:
+      - redis-data:/data
+    healthcheck:
+      test: ["CMD-SHELL", "redis-cli ping | grep -q PONG"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+
+  # 표 만들기와 도로망 적재. 한 번 실행하고 끝난다(Exited (0) 이 정상).
   # links.geojson 을 다시 만들었으면 up 을 한 번 더 실행하면 다시 적재된다.
   network-loader:
     image: postgis/postgis:16-3.5
@@ -105,7 +124,7 @@ services:
     command:
       - |
         test -s "$$NETWORK_FILE" || { echo "links.geojson 이 없다. simulator/README.md 의 도로망 준비(build-network)를 먼저 실행한다"; exit 1; }
-        exec psql -v ON_ERROR_STOP=1 -f /sql/road_link.sql -f /sql/load_road_link.sql
+        exec psql -v ON_ERROR_STOP=1 -f /sql/road_link.sql -f /sql/load_road_link.sql -f /sql/link_speed.sql
     environment:
       PGHOST: postgres
       PGDATABASE: roadstream
@@ -124,6 +143,7 @@ services:
       context: ../matcher
     image: roadstream/matcher:dev
     container_name: roadstream-matcher
+    mem_limit: 1g
     ports:
       - "8082:8082"
     environment:
@@ -146,6 +166,37 @@ services:
       retries: 12
       start_period: 30s
 
+  aggregator:
+    build:
+      context: ../aggregator
+    image: roadstream/aggregator:dev
+    container_name: roadstream-aggregator
+    mem_limit: 1g
+    ports:
+      - "8083:8083"
+    environment:
+      KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+      REDIS_HOST: redis
+      REDIS_PORT: 6379
+      SPEED_DB_URL: jdbc:postgresql://postgres:5432/roadstream
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?.env 에 POSTGRES_PASSWORD 를 설정한다}
+    depends_on:
+      # 읽을 토픽(gps.matched.v1)을 맵매칭이 만든다
+      matcher:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      # 이력 표(link_speed_5m)를 만든다
+      network-loader:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://localhost:8083/actuator/health/readiness | grep -q UP"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 30s
+
 volumes:
   kafka-data:
   postgres-data:
+  redis-data:

@@ -1,5 +1,7 @@
 package io.roadstream.aggregator.stream;
 
+import java.util.Objects;
+
 import com.fasterxml.jackson.annotation.JsonProperty;
 
 import io.roadstream.aggregator.speed.LinkWindow;
@@ -27,6 +29,10 @@ public record LinkSpeed(
 		@JsonProperty("published_ts_ms") long publishedTsMs) {
 
 	static final int SCHEMA_VERSION = 1;
+
+	public LinkSpeed {
+		Objects.requireNonNull(linkId, "link_id 가 없다"); // JSON 을 읽을 때도 거친다
+	}
 
 	static LinkSpeed of(LinkWindow window, SpeedTotal total, long publishedTsMs) {
 		return new LinkSpeed(SCHEMA_VERSION, window.linkId(), window.startMs(), total.speedKmh(), total.vehicles(), total.points(),

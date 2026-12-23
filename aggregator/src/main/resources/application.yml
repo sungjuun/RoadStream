@@ -26,6 +26,30 @@ spring:
         producer.compression.type: lz4
         # 갑자기 죽었을 때 다른 인스턴스가 이어받기까지 기다리는 시간 (기본 45초)
         consumer.session.timeout.ms: 15000
+    # 아래 둘은 저장소에 쓰는 소비자(SpeedStoreListener)의 설정이다. Kafka Streams 에는 적용되지 않는다
+    consumer:
+      # 트랜잭션이 끝난 결과만 읽는다. Kafka Streams 와 달리 일반 소비자는 직접 켜야 한다
+      isolation-level: read_committed
+      auto-offset-reset: earliest
+    listener:
+      type: batch
+  datasource:
+    url: ${SPEED_DB_URL:jdbc:postgresql://localhost:5433/roadstream}
+    username: ${SPEED_DB_USERNAME:roadstream}
+    # 값은 저장소 루트 .env 의 POSTGRES_PASSWORD
+    password: ${POSTGRES_PASSWORD:}
+    hikari:
+      maximum-pool-size: 2
+      connection-timeout: 5000
+      data-source-properties:
+        # DB 가 응답 없이 멈추면 이만큼(초) 기다렸다가 끊고 다시 시도한다. 기본값은 무한정 기다리는 것이다
+        socketTimeout: 10
+  data:
+    redis:
+      host: ${REDIS_HOST:localhost}
+      port: ${REDIS_PORT:6380}
+      connect-timeout: 5s
+      timeout: 5s
 
 server:
   port: 8083
