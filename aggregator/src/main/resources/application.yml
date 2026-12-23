@@ -1,0 +1,59 @@
+spring:
+  application:
+    name: aggregator
+  kafka:
+    bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:localhost:9094}
+    streams:
+      # 소비자 그룹 이름이자 중간 토픽, 상태 백업 토픽 이름의 앞부분. 바꾸면 처음부터 다시 읽는다
+      application-id: roadstream-aggregator
+      # 중간 토픽과 백업 토픽의 복제 수. 로컬은 브로커가 1대다
+      replication-factor: 1
+      # 커밋 사이에 여러 번 바뀐 합계를 모아 마지막 것만 백업하는 캐시. 한창 모으는 구간의 합계가 다 들어가면 된다
+      state-store-cache-max-size: 64MB
+      # 종료할 때 소비자 그룹에서 바로 빠진다. 기본값(false)이면 다시 띄워도 브로커가 옛 멤버를 기다리느라 멈춰 있다
+      leave-group-on-close: true
+      properties:
+        # 합계·결과·읽은 위치를 트랜잭션 하나로 저장한다. 더하기는 두 번 하면 값이 달라지므로,
+        # 재시작해도 점을 정확히 한 번만 더해야 한다
+        processing.guarantee: exactly_once_v2
+        commit.interval.ms: 1000
+        num.stream.threads: ${AGGREGATOR_THREADS:2}
+        # 읽을 수 없는 메시지나 처리 중 오류 한 건이 전체를 멈추지 않게, 기록하고 건너뛴다
+        deserialization.exception.handler: org.apache.kafka.streams.errors.LogAndContinueExceptionHandler
+        processing.exception.handler: org.apache.kafka.streams.errors.LogAndContinueProcessingExceptionHandler
+        # 이름을 정하지 않은 내부 토픽이 생기면 시작을 거부한다. 자동으로 붙은 이름은 코드를 고치면 바뀌어 상태를 잃는다
+        ensure.explicit.internal.resource.naming: true
+        producer.compression.type: lz4
+        # 갑자기 죽었을 때 다른 인스턴스가 이어받기까지 기다리는 시간 (기본 45초)
+        consumer.session.timeout.ms: 15000
+
+server:
+  port: 8083
+  shutdown: graceful
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health, info, metrics, prometheus
+  endpoint:
+    health:
+      show-details: always
+      probes:
+        enabled: true
+      # 집계가 돌고 있지 않으면 readiness 가 503 이 된다
+      group:
+        readiness:
+          include: readinessState, stream
+
+roadstream:
+  aggregator:
+    # 맵매칭이 점을 30초 뒤에 확정하고 늦게 오는 점도 있다. 60초면 2천 점 중 1점만 놓친다 (docs/metrics.md)
+    publish-delay: 60s
+    correction-limit: 1h
+    topics:
+      matched: gps.matched.v1
+      speed: link.speed.5m.v1
+      partitions: 6
+      replicas: 1
+      retention: 3d

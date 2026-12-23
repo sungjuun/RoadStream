@@ -27,14 +27,25 @@ configurations["evalImplementation"].extendsFrom(configurations.implementation.g
 configurations["evalRuntimeOnly"].extendsFrom(configurations.runtimeOnly.get())
 
 dependencies {
-	implementation("tools.jackson.core:jackson-databind")
+	implementation("org.springframework.boot:spring-boot-starter-actuator")
+	implementation("org.springframework.boot:spring-boot-starter-kafka")
+	implementation("org.springframework.boot:spring-boot-starter-webmvc")
+	implementation("org.apache.kafka:kafka-streams")
+	runtimeOnly("io.micrometer:micrometer-registry-prometheus")
+	annotationProcessor("org.springframework.boot:spring-boot-configuration-processor")
 	testImplementation(evalSources.output)
 	testImplementation("org.springframework.boot:spring-boot-starter-test")
+	testImplementation("org.springframework.boot:spring-boot-testcontainers")
+	testImplementation("org.apache.kafka:kafka-streams-test-utils")
+	testImplementation("org.testcontainers:testcontainers-junit-jupiter")
+	testImplementation("org.testcontainers:testcontainers-kafka")
 	testRuntimeOnly("org.junit.platform:junit-platform-launcher")
 }
 
 tasks.withType<Test> {
 	useJUnitPlatform()
+	// 컨테이너를 띄우는 통합 테스트가 오래 걸려, 나머지 테스트와 동시에 돌린다
+	maxParallelForks = 2
 }
 
 tasks.withType<JavaCompile> {

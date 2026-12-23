@@ -16,9 +16,9 @@ import io.roadstream.aggregator.speed.SpeedTotal;
  *
  * @param matchedTsMs 확정한 시각(서버 시계). 구간이 끝난 뒤 얼마나 기다려야 하는지 따질 때 쓴다
  */
-record MatchedPoint(String vehicleId, long tsMs, String linkId, double offsetM, double speedKmh, long matchedTsMs) {
+public record MatchedPoint(String vehicleId, long tsMs, String linkId, double offsetM, double speedKmh, long matchedTsMs) {
 
-	static List<MatchedPoint> read(Path file) throws IOException {
+	public static List<MatchedPoint> read(Path file) throws IOException {
 		List<MatchedPoint> points = new ArrayList<>();
 		JsonLines.forEach(file, row -> points.add(new MatchedPoint(row.get("vehicle_id").asString(), row.get("event_ts_ms").asLong(),
 				row.get("link_id").asString(), row.get("offset_m").asDouble(), row.get("speed_kmh").asDouble(),
@@ -27,7 +27,7 @@ record MatchedPoint(String vehicleId, long tsMs, String linkId, double offsetM, 
 	}
 
 	/** 링크별 5분 구간으로 모은다. 한 구간 안에서는 같은 차량끼리 시간 순서로 놓인다. */
-	static Map<LinkWindow, List<MatchedPoint>> byWindow(List<MatchedPoint> points) {
+	public static Map<LinkWindow, List<MatchedPoint>> byWindow(List<MatchedPoint> points) {
 		return points.stream()
 				.sorted(Comparator.comparing(MatchedPoint::vehicleId).thenComparingLong(MatchedPoint::tsMs))
 				.collect(Collectors.groupingBy(MatchedPoint::window));
@@ -38,7 +38,7 @@ record MatchedPoint(String vehicleId, long tsMs, String linkId, double offsetM, 
 	}
 
 	/** 한 구간의 점을 운영과 같은 코드로 합한다. */
-	static SpeedTotal total(List<MatchedPoint> points) {
+	public static SpeedTotal total(List<MatchedPoint> points) {
 		SpeedTotal total = new SpeedTotal();
 		points.forEach(p -> total.add(p.vehicleId(), p.speedKmh()));
 		return total;
