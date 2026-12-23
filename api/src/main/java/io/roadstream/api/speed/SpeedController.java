@@ -4,9 +4,15 @@ import java.time.Duration;
 import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.time.format.DateTimeParseException;
+import java.util.regex.Pattern;
 
+import org.springframework.http.CacheControl;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
@@ -16,6 +22,8 @@ import io.roadstream.api.link.LinkCatalog;
 import io.roadstream.api.link.RoadType;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
+import io.swagger.v3.oas.annotations.media.Content;
+import io.swagger.v3.oas.annotations.media.Schema;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.tags.Tag;
 
@@ -25,22 +33,36 @@ class SpeedController {
 
 	private static final Duration MAX_PERIOD = Duration.ofHours(24);
 
-	private final LatestSpeedReader latest;
+	/** Accept-Encoding 에 gzip 이 있는가. "gzip;q=0" 은 받지 않겠다는 뜻이다. */
+	private static final Pattern ACCEPTS_GZIP = Pattern.compile("\\bgzip\\b(?!\\s*;\\s*q=0(\\.0*)?\\s*(,|$))", Pattern.CASE_INSENSITIVE);
+
+	private final LatestSpeedCache cache;
 	private final SpeedHistoryReader history;
 	private final LinkCatalog links;
 
-	SpeedController(LatestSpeedReader latest, SpeedHistoryReader history, LinkCatalog links) {
-		this.latest = latest;
+	SpeedController(LatestSpeedCache cache, SpeedHistoryReader history, LinkCatalog links) {
+		this.cache = cache;
 		this.history = history;
 		this.links = links;
 	}
 
-	@GetMapping("/api/v1/speeds/latest")
-	@Operation(summary = "가장 최근 5분 구간의 모든 링크 속도", description = "구간이 끝나고 70초 뒤부터 나온다. 목록에 없는 링크는 정보 없음이다.")
-	@ApiResponse(responseCode = "200", description = "최근 1시간 안에 공개된 값이 없으면 시각은 null, 목록은 비어 있다")
-	@ApiResponse(responseCode = "503", description = "Redis 에서 읽지 못함. Retry-After 후 재시도")
-	LatestSpeeds latest() {
-		return latest.read();
+	@GetMapping(path = "/api/v1/speeds/latest", produces = MediaType.APPLICATION_JSON_VALUE)
+	@Operation(summary = "가장 최근 5분 구간의 모든 링크 속도", description = "구간이 끝나고 70초쯤 뒤부터 나온다. 목록에 없는 링크는 정보 없음이다.")
+	@ApiResponse(responseCode = "200", description = "최근 1시간 안에 공개된 값이 없으면 시각은 null, 목록은 비어 있다",
+			content = @Content(schema = @Schema(implementation = LatestSpeeds.class)))
+	@ApiResponse(responseCode = "304", description = "전에 받은 것(If-None-Match)과 같다", content = @Content)
+	@ApiResponse(responseCode = "503", description = "시작한 뒤로 아직 Redis 에서 읽지 못함. Retry-After 후 재시도", content = @Content)
+	ResponseEntity<byte[]> latest(
+			@Parameter(hidden = true) @RequestHeader(name = HttpHeaders.ACCEPT_ENCODING, defaultValue = "") String acceptEncoding) {
+		LatestSpeedCache.Prepared latest = cache.latest();
+		ResponseEntity.BodyBuilder response = ResponseEntity.ok()
+				.cacheControl(CacheControl.noCache()) // 저장해 두되, 쓰기 전에 바뀌었는지 물어보라는 뜻
+				.varyBy(HttpHeaders.ACCEPT_ENCODING)
+				.eTag(latest.etag());
+		if (!ACCEPTS_GZIP.matcher(acceptEncoding).find()) {
+			return response.body(latest.json());
+		}
+		return response.header(HttpHeaders.CONTENT_ENCODING, "gzip").body(latest.gzip());
 	}
 
 	@GetMapping("/api/v1/links/{link_id}/speeds")

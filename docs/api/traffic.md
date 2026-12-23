@@ -1,6 +1,6 @@
 # 제공 API (api) v1
 
-설계 근거: [ADR 0022](../decisions/0022-traffic-api.md), 값의 뜻: [0018](../decisions/0018-representative-speed.md), [0019](../decisions/0019-when-to-publish.md).
+설계 근거: [ADR 0022](../decisions/0022-traffic-api.md), [0025](../decisions/0025-response-cache.md), 값의 뜻: [0018](../decisions/0018-representative-speed.md), [0019](../decisions/0019-when-to-publish.md).
 실행 중에는 Swagger UI(`http://localhost:8084/swagger-ui.html`)에서도 볼 수 있다.
 
 모든 시각은 ISO 8601 이고 응답은 한국 시간(`+09:00`)이다. 속도는 km/h, 거리는 m 다.
@@ -26,8 +26,8 @@
 
 ## GET /api/v1/speeds/latest
 
-가장 최근에 공개된 5분 구간의 모든 링크 속도. 구간이 끝나고 70초 뒤부터 나온다. 5분마다 바뀌고, 그 사이에도 늦게 온 점 때문에
-값이 조금 고쳐질 수 있다.
+가장 최근에 공개된 5분 구간의 모든 링크 속도. 구간이 끝나고 70초쯤 뒤부터 나온다. 5분마다 바뀌고, 처음 1분쯤은 늦게 온 점 때문에
+값이 조금 고쳐질 수 있다. `ETag` 를 주므로 `If-None-Match` 로 다시 물으면 바뀌지 않았을 때 본문 없이 304 를 준다. 브라우저는 저절로 그렇게 묻는다.
 
 ```json
 {"window_start":"2026-12-23T13:00:00+09:00","window_end":"2026-12-23T13:05:00+09:00",
@@ -42,7 +42,8 @@
 | `vehicle_count` | 값을 낸 차량 수. 1~2대면 실제와 많이 다를 수 있다 |
 | `point_count` | 값을 낸 GPS 점 수 |
 
-집계가 멈추면 남아 있는 가장 최근 구간을 돌려주므로, `window_end` 가 지금보다 한참 전인지 확인한다.
+집계나 저장소가 멈추면 마지막으로 내주던 구간을 최대 1시간까지 계속 주므로, `window_end` 가 지금보다 한참 전인지 확인한다.
+한 구간의 링크가 다 모이기 전에는 앞 구간을 준다.
 
 ## GET /api/v1/links/{link_id}/speeds?from=&to=
 
@@ -68,7 +69,7 @@ curl "http://localhost:8084/api/v1/links/355129296-2374750053-0/speeds?from=2026
 |---|---|---|
 | 400 | `INVALID_PERIOD` | `from`, `to` 가 없거나, 시간대가 없거나, 순서가 뒤바뀌었거나, 24시간을 넘는다 |
 | 404 | `LINK_NOT_FOUND` | 지금 도로망에 없는 링크 |
-| 503 | `STORE_UNAVAILABLE` | 저장소에서 읽지 못했다. `Retry-After`(초)만큼 기다렸다가 다시 요청한다 |
+| 503 | `STORE_UNAVAILABLE` | 저장소에서 읽지 못했다. `Retry-After`(초)만큼 기다렸다가 다시 요청한다. 최신 속도는 API 를 막 띄워 아직 한 번도 읽지 못했을 때만 그렇다 |
 
 ## 운영 엔드포인트
 

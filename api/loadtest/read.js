@@ -4,7 +4,7 @@
 import http from 'k6/http';
 
 const URL = __ENV.URL || 'http://api:8084/api/v1/speeds/latest';
-const RATES = (__ENV.RATES || '200,300,400,500,600,700,1000,2000').split(',').map(Number); // 단계별 초당 요청 수
+const RATES = (__ENV.RATES || '1000,2000,5000,10000,15000,20000,25000,30000').split(',').map(Number); // 단계별 초당 요청 수
 const STEP_S = Number(__ENV.STEP_S || 7);
 const WARMUP_S = Number(__ENV.WARMUP_S || 15); // JVM 이 코드를 최적화할 때까지 먼저 돌리고, 결과에서는 뺀다
 const GAP_S = 3; // 앞 단계에서 밀린 요청이 다음 단계에 섞이지 않게 쉰다

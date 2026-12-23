@@ -18,6 +18,8 @@ tests:
         values: 0+14475x240
       - series: up{job="aggregator"}
         values: 1x240
+      - series: roadstream_api_redis_up{job="api"}
+        values: 1x240
       - series: kafka_consumergroup_lag{consumergroup="roadstream-speed-redis"}
         values: 6x240
       - series: kafka_consumergroup_lag{consumergroup="roadstream-aggregator"}
@@ -151,7 +153,7 @@ tests:
         exp_alerts:
           - exp_labels: {kind: 원인, job: aggregator}
             exp_annotations:
-              summary: aggregator 의 지표를 가져오지 못한다
+              summary: aggregator 에 연결하지 못한다
               description: docker logs roadstream-aggregator 로 멈춘 이유를 보고 다시 띄운다.
       - {eval_time: 630s, alertname: 서비스 죽음, exp_alerts: []}
 
@@ -169,15 +171,31 @@ tests:
         exp_alerts:
           - exp_labels: {kind: 원인, job: kafka}
             exp_annotations:
-              summary: kafka 의 지표를 가져오지 못한다
+              summary: kafka 에 연결하지 못한다
               description: docker logs roadstream-kafka 로 멈춘 이유를 보고 다시 띄운다.
       - eval_time: 20m
         alertname: 서비스 죽음
         exp_alerts:
           - exp_labels: {kind: 원인, job: kafka-ui}
             exp_annotations:
-              summary: kafka-ui 의 지표를 가져오지 못한다
+              summary: kafka-ui 에 연결하지 못한다
               description: docker logs roadstream-kafka-ui 로 멈춘 이유를 보고 다시 띄운다. 멈춘 동안에는 밀린 양을 알 수 없어 "저장이 밀림"과 "처리가 밀림"이 울리지 않는다.
+
+  - name: API 가 Redis 에서 읽지 못하면 redis 로 울리고, 다시 읽으면 풀린다
+    interval: 15s
+    input_series:
+      - series: roadstream_api_redis_up{job="api"}
+        values: 0x1 1x17 0x7 1x10 # 막 띄운 API 가 처음 읽을 때까지 0, 300초부터 2분 중단
+    alert_rule_test:
+      - {eval_time: 285s, alertname: 서비스 죽음, exp_alerts: []}
+      - eval_time: 360s
+        alertname: 서비스 죽음
+        exp_alerts:
+          - exp_labels: {kind: 원인, job: redis}
+            exp_annotations:
+              summary: redis 에 연결하지 못한다
+              description: docker logs roadstream-redis 로 멈춘 이유를 보고 다시 띄운다.
+      - {eval_time: 420s, alertname: 서비스 죽음, exp_alerts: []}
 
   # ── 저장이 밀림, 처리가 밀림 ─────────────────────────────────────────────────────────────────
   - name: 새 구간이 한꺼번에 쌓였다가 빠지는 것에는 울리지 않고, 한쪽 저장소만 멈추면 그쪽만 울린다

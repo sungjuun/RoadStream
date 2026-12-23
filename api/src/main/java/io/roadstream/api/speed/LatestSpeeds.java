@@ -1,5 +1,6 @@
 package io.roadstream.api.speed;
 
+import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.util.List;
 
@@ -16,6 +17,13 @@ record LatestSpeeds(
 		@JsonProperty("window_start") OffsetDateTime windowStart,
 		@JsonProperty("window_end") OffsetDateTime windowEnd,
 		List<LinkSpeed> links) {
+
+	/** 내줄 구간이 없다. */
+	static final LatestSpeeds NONE = new LatestSpeeds(null, null, List.of());
+
+	boolean startsAfter(Instant time) {
+		return windowStart != null && windowStart.toInstant().isAfter(time);
+	}
 
 	/** @param vehicleCount 값을 낸 차량 수. 1~2대면 실제와 많이 다를 수 있다 */
 	record LinkSpeed(

@@ -5,12 +5,13 @@
 
 ```
 PostGIS road_link ──(시작할 때 한 번)──▶ api ──▶ GET /api/v1/links                       모든 링크의 모양과 이름
-Redis             ───────────────────▶     ──▶ GET /api/v1/speeds/latest               최신 5분 구간의 모든 링크
-PostgreSQL link_speed_5m ────────────▶     ──▶ GET /api/v1/links/{link_id}/speeds      링크 하나의 이력
+Redis             ──(1초마다)─────────▶     ──▶ GET /api/v1/speeds/latest               최신 5분 구간의 모든 링크
+PostgreSQL link_speed_5m ──(요청마다)──▶     ──▶ GET /api/v1/links/{link_id}/speeds      링크 하나의 이력
 ```
 
 - API 계약: [docs/api/traffic.md](../docs/api/traffic.md)
-- 설계 결정: [0021 저장소](../docs/decisions/0021-speed-stores.md) · [0022 제공 API](../docs/decisions/0022-traffic-api.md)
+- 설계 결정: [0021 저장소](../docs/decisions/0021-speed-stores.md) · [0022 제공 API](../docs/decisions/0022-traffic-api.md) ·
+  [0025 응답 캐시](../docs/decisions/0025-response-cache.md)
 
 기술: Java 17, Spring Boot 4.2 (Spring MVC, Spring Data Redis, Spring JDBC, Actuator, Micrometer/Prometheus, springdoc), Gradle Kotlin DSL.
 
@@ -43,7 +44,8 @@ docker run --rm -v "${PWD}:/repo:ro" -v roadstream-gradle:/root/.gradle -v /var/
 | 테스트 | 범위 | Docker |
 |---|---|---|
 | `CongestionLevelTest` | 소통 등급의 경계가 서울시 공개 기준과 같은지 | 불필요 |
-| `ApiIntegrationTest` | 실제 Redis·PostGIS 로 응답 형식, 304, 최신 구간 고르기, 이력 기간, 오류 응답, 저장소가 멈췄다 돌아올 때 | 필요 |
+| `LatestSpeedCacheTest` | 새 구간으로 넘어가는 때(링크가 모이는 중, 밀린 구간 여럿, 늦은 점), Redis 가 멈추거나 값을 잃었을 때 | 불필요 |
+| `ApiIntegrationTest` | 실제 Redis·PostGIS 로 응답 형식, 압축과 304, 최신 구간 고르기, 이력 기간, 오류 응답, 저장소가 멈췄다 돌아올 때 | 필요 |
 
 ## 부하 측정
 
@@ -64,7 +66,7 @@ docker compose --env-file .env -f infra/docker-compose.yml -f api/loadtest/compo
 
 | 변수 | 기본 | 설명 |
 |---|---|---|
-| `RATES` | 200,300,400,500,600,700,1000,2000 | 단계별 초당 요청 수 |
+| `RATES` | 1000,2000,5000,10000,15000,20000,25000,30000 | 단계별 초당 요청 수 |
 | `URL` | 최신 속도 | 부를 주소. 컨테이너 안이라 `http://api:8084/...` 로 쓴다 |
 | `CHECK` | 0 | 1 이면 전에 받은 것과 같은지만 묻는다 (`If-None-Match`) |
 | `STEP_S` / `WARMUP_S` | 7 / 15 | 단계 길이와 준비 운전(초). 막 띄운 API 는 준비 운전을 빼면 느리게 나온다 |
@@ -81,9 +83,9 @@ docker compose --env-file .env -f infra/docker-compose.yml -f api/loadtest/compo
 
 ## 검증 상태 (2026-12-23)
 
-- [x] 테스트 27개 통과 (컨테이너 안에서 실행). 통합 테스트는 실제 Redis 8 과 PostGIS 로 돌린다
-- [x] 가상 차량 1,000대가 달리는 동안, 5분 구간이 끝나고 70초 뒤에 새 구간을 내준다 ([docs/metrics.md](../docs/metrics.md))
-- [x] 링크 774개의 모양 응답 285KB 가 압축으로 47KB, 받은 적이 있으면 본문 없이 304
-- [x] Redis 나 PostgreSQL 이 멈추면 503 과 `Retry-After`, 되살아나면 저절로 정상
-- [x] 부하 측정: 최신 속도 응답은 API 1대(CPU 2개)로 초당 500건까지 p99 50ms 이하, 최대 약 735건
-- [ ] 응답 캐시, 인증, 호출 제한은 아직 없다
+- [x] 테스트 37개 통과 (컨테이너 안에서 실행). 통합 테스트는 실제 Redis 8 과 PostGIS 로 돌린다
+- [x] 가상 차량 1,000대가 달리는 동안, 5분 구간이 끝나고 70초쯤 뒤에 새 구간을 내준다 ([docs/metrics.md](../docs/metrics.md))
+- [x] 링크 774개의 모양 응답 285KB 가 압축으로 47KB. 모양도 속도도 받은 적이 있으면 본문 없이 304
+- [x] 부하 측정: 최신 속도 응답은 API 1대(CPU 2개)로 초당 15,000건까지 p99 20ms 이하, 최대 약 28,600건. 응답 캐시를 넣기 전에는 최대 735건이었다
+- [x] Redis 가 멈춰도 최신 속도는 마지막 값을 계속 준다. PostgreSQL 이 멈추면 이력만 503 과 `Retry-After`, 되살아나면 저절로 정상
+- [ ] 인증과 호출 제한은 아직 없다. 그래서 이 PC 에서만 열어 둔다

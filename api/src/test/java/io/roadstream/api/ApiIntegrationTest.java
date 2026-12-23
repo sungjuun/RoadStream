@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
 
 import java.io.ByteArrayInputStream;
+import java.io.IOException;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
@@ -28,15 +29,17 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.testcontainers.containers.GenericContainer;
 
 import io.micrometer.core.instrument.MeterRegistry;
+import io.micrometer.core.instrument.Timer;
 import io.roadstream.api.TestInfrastructure.MovableClock;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
 /** 진짜 Redis 와 PostgreSQL 을 띄워 HTTP 응답까지 확인한다. Docker 가 필요하다. */
 @Import(TestInfrastructure.class)
-@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
+@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT, properties = "roadstream.api.refresh-interval=50ms")
 class ApiIntegrationTest {
 
+	static final String LATEST = "/api/v1/speeds/latest";
 	static final String HISTORY = "/api/v1/links/ARTERIAL/speeds";
 	static final JsonMapper JSON = new JsonMapper();
 
@@ -66,6 +69,7 @@ class ApiIntegrationTest {
 	void clear() {
 		redis.delete(redis.keys("*"));
 		jdbc.update("DELETE FROM link_speed_5m");
+		moveClockTo("2030-01-01T00:00:00Z"); // 앞 테스트에서 만들어 둔 응답이 아주 오래된 값이 되어 비워진다
 	}
 
 	@Test
@@ -73,7 +77,7 @@ class ApiIntegrationTest {
 		HttpResponse<byte[]> first = send("/api/v1/links", "Accept-Encoding", "gzip");
 		assertThat(first.headers().firstValue("Content-Type")).hasValue("application/geo+json");
 		assertThat(first.headers().firstValue("Content-Encoding")).hasValue("gzip");
-		JsonNode features = JSON.readTree(new GZIPInputStream(new ByteArrayInputStream(first.body())).readAllBytes()).get("features");
+		JsonNode features = JSON.readTree(unzip(first)).get("features");
 		assertThat(features).hasSize(23);
 		assertThat(find(features, "EXPRESSWAY").toString()).isEqualTo("""
 				{"type":"Feature","geometry":{"type":"LineString","coordinates":[[126.901234,37.551234],[126.91,37.56]]},\
@@ -88,49 +92,60 @@ class ApiIntegrationTest {
 	@Test
 	void latestIsTheNewestWindowThatHasSettled() throws Exception {
 		store("2026-12-23T00:00:00Z", "ARTERIAL", 40);
-		store("2026-12-23T00:05:00Z", "ARTERIAL", 20);
-		store("2026-12-23T00:05:00Z", "EXPRESSWAY", 20);
-		store("2026-12-23T00:05:00Z", "REMOVED", 20); // 도로망에서 빠진 링크
-
-		clock.moveTo("2026-12-23T00:11:09Z"); // 00:05 구간이 끝나고 69초. 아직 일부 링크만 공개됐을 수 있다
-		assertThat(json("/api/v1/speeds/latest")).isEqualTo("""
+		moveClockTo("2026-12-23T00:06:05Z");
+		moveClockTo("2026-12-23T00:06:10Z");
+		String first = """
 				{"window_start":"2026-12-23T09:00:00+09:00","window_end":"2026-12-23T09:05:00+09:00","links":[\
-				{"link_id":"ARTERIAL","speed_kmh":40.0,"level":"SMOOTH","vehicle_count":3,"point_count":50}]}""");
+				{"link_id":"ARTERIAL","speed_kmh":40.0,"level":"SMOOTH","vehicle_count":3,"point_count":50}]}""";
+		assertThat(json(LATEST)).isEqualTo(first);
 
-		clock.moveTo("2026-12-23T00:11:10Z");
-		JsonNode latest = JSON.readTree(json("/api/v1/speeds/latest"));
+		store("2026-12-23T00:05:00Z", "EXPRESSWAY", 20);
+		store("2026-12-23T00:05:00Z", "ARTERIAL", 20);
+		store("2026-12-23T00:05:00Z", "REMOVED", 20); // 도로망에서 빠진 링크
+		moveClockTo("2026-12-23T00:11:05Z");
+		moveClockTo("2026-12-23T00:11:09Z"); // 00:05 구간이 끝나고 69초. 아직 일부 링크만 공개됐을 수 있다
+		assertThat(json(LATEST)).isEqualTo(first);
+
+		moveClockTo("2026-12-23T00:11:10Z");
+		JsonNode latest = JSON.readTree(json(LATEST));
 		assertThat(latest.get("window_start").asString()).isEqualTo("2026-12-23T09:05:00+09:00");
 		assertThat(latest.get("links")).extracting(link -> link.get("link_id").asString() + " " + link.get("level").asString())
-				.containsExactlyInAnyOrder("ARTERIAL SLOW", "EXPRESSWAY CONGESTED"); // 같은 20km/h 라도 도로에 따라 다르다
+				.containsExactly("ARTERIAL SLOW", "EXPRESSWAY CONGESTED"); // 같은 20km/h 라도 도로에 따라 다르다
+		assertThat(metrics.get("roadstream.api.window.end").gauge().value()).isEqualTo(Instant.parse("2026-12-23T00:10:00Z").getEpochSecond());
+
+		moveClockTo("2026-12-23T01:05:00Z"); // 집계가 멈춘 지 한 시간 가까이 지났다
+		assertThat(JSON.readTree(json(LATEST)).get("window_end").asString()).isEqualTo("2026-12-23T09:10:00+09:00");
+		moveClockTo("2026-12-23T02:00:00Z"); // 더 오래된 값은 최신이라고 보여 주지 않는다
+		assertThat(json(LATEST)).isEqualTo("{\"window_start\":null,\"window_end\":null,\"links\":[]}");
 	}
 
 	@Test
-	void latestFallsBackWhenAggregationStops() throws Exception {
+	void latestIsSentAgainOnlyWhenItChanged() throws Exception {
 		store("2026-12-23T00:00:00Z", "ARTERIAL", 40);
+		moveClockTo("2026-12-23T00:06:05Z");
+		moveClockTo("2026-12-23T00:06:10Z");
 
-		clock.moveTo("2026-12-23T01:00:00Z"); // 집계가 멈춘 지 한 시간 가까이 지났다
-		assertThat(JSON.readTree(json("/api/v1/speeds/latest")).get("window_end").asString()).isEqualTo("2026-12-23T09:05:00+09:00");
+		HttpResponse<byte[]> zipped = send(LATEST, "Accept-Encoding", "deflate, gzip;q=0.5");
+		assertThat(zipped.headers().firstValue("Content-Type")).hasValue("application/json");
+		assertThat(zipped.headers().firstValue("Content-Encoding")).hasValue("gzip");
+		assertThat(zipped.headers().firstValue("Vary")).hasValueSatisfying(vary -> assertThat(vary).isEqualToIgnoringCase("Accept-Encoding"));
+		assertThat(zipped.headers().firstValue("Cache-Control")).hasValue("no-cache");
+		String etag = zipped.headers().firstValue("ETag").orElseThrow();
 
-		clock.moveTo("2026-12-23T02:00:00Z"); // 더 오래된 값은 최신이라고 보여 주지 않는다
-		assertThat(json("/api/v1/speeds/latest")).isEqualTo("{\"window_start\":null,\"window_end\":null,\"links\":[]}");
-	}
+		HttpResponse<byte[]> plain = send(LATEST, "Accept-Encoding", "gzip;q=0");
+		assertThat(plain.headers().firstValue("Content-Encoding")).isEmpty();
+		assertThat(plain.headers().firstValue("ETag")).hasValue(etag);
+		assertThat(unzip(zipped)).isEqualTo(plain.body());
 
-	@Test
-	void servedWindowIsExposedAsMetrics() {
-		store("2026-12-23T00:00:00Z", "ARTERIAL", 40);
-		store("2026-12-23T00:00:00Z", "EXPRESSWAY", 40);
-		clock.moveTo("2026-12-23T00:07:00Z");
-		awaitServedWindow(Instant.parse("2026-12-23T00:05:00Z").getEpochSecond(), 2);
+		HttpResponse<byte[]> same = send(LATEST, "If-None-Match", etag);
+		assertThat(same.statusCode()).isEqualTo(304);
+		assertThat(same.body()).isEmpty();
 
-		redis.delete(redis.keys("*"));
-		awaitServedWindow(0, 0); // 비워 두지 않고 0 이어야 "오래됐다"는 경보가 울린다
-	}
-
-	private void awaitServedWindow(long endSeconds, int links) {
-		await().atMost(Duration.ofSeconds(10)).untilAsserted(() -> {
-			assertThat(metrics.get("roadstream.api.window.end").gauge().value()).isEqualTo(endSeconds);
-			assertThat(metrics.get("roadstream.api.window.links").gauge().value()).isEqualTo(links);
-		});
+		store("2026-12-23T00:00:00Z", "ARTERIAL", 41); // 늦게 온 점으로 값을 고쳤다
+		moveClockTo("2026-12-23T00:06:15Z");
+		HttpResponse<byte[]> corrected = send(LATEST, "If-None-Match", etag);
+		assertThat(corrected.statusCode()).isEqualTo(200);
+		assertThat(new String(corrected.body())).contains("\"speed_kmh\":41.0");
 	}
 
 	@Test
@@ -166,29 +181,62 @@ class ApiIntegrationTest {
 	}
 
 	@Test
-	void storeOutageIsReportedAndRecovers() throws Exception {
-		String history = HISTORY + "?from=2026-12-23T00:00:00Z&to=2026-12-23T01:00:00Z";
-		clock.moveTo("2026-12-23T01:00:00Z");
-		assertThat(unavailableWhilePaused(redisContainer, "/api/v1/speeds/latest", history)).isTrue();
-		assertThat(unavailableWhilePaused(postgres, history, "/api/v1/speeds/latest")).isTrue();
+	void latestSurvivesRedisOutage() throws Exception {
+		store("2026-12-23T00:00:00Z", "ARTERIAL", 40);
+		moveClockTo("2026-12-23T00:06:05Z");
+		moveClockTo("2026-12-23T00:06:10Z");
+		String before = json(LATEST);
+		whilePaused(redisContainer, () -> {
+			await().atMost(Duration.ofSeconds(10)).until(() -> redisUp() == 0);
+			assertThat(json(LATEST)).isEqualTo(before);
+		});
+		await().atMost(Duration.ofSeconds(10)).until(() -> redisUp() == 1);
 	}
 
-	/** 저장소 하나를 멈추면 그것을 쓰는 응답만 503 이 되고, 되살리면 돌아온다. */
-	private boolean unavailableWhilePaused(GenericContainer<?> store, String affected, String unaffected) throws Exception {
-		var docker = store.getDockerClient();
-		docker.pauseContainerCmd(store.getContainerId()).exec();
-		try {
-			HttpResponse<byte[]> response = send(affected);
+	@Test
+	void historyIsUnavailableWhilePostgresIsDown() throws Exception {
+		String history = HISTORY + "?from=2026-12-23T00:00:00Z&to=2026-12-23T01:00:00Z";
+		whilePaused(postgres, () -> {
+			HttpResponse<byte[]> response = send(history);
 			assertThat(response.statusCode()).isEqualTo(503);
 			assertThat(response.headers().firstValue("Retry-After")).hasValue("5");
 			assertThat(new String(response.body())).startsWith("{\"error\":\"STORE_UNAVAILABLE\"");
-			assertThat(send(unaffected).statusCode()).isEqualTo(200);
-			assertThat(send("/api/v1/links").statusCode()).isEqualTo(200); // 링크는 메모리에 있다
-			assertThat(send("/actuator/health/readiness").statusCode()).isEqualTo(200);
+			for (String unaffected : List.of(LATEST, "/api/v1/links", "/actuator/health/readiness")) {
+				assertThat(send(unaffected).statusCode()).as(unaffected).isEqualTo(200);
+			}
+		});
+		assertThat(send(history).statusCode()).isEqualTo(200);
+	}
+
+	private double redisUp() {
+		return metrics.get("roadstream.api.redis.up").gauge().value();
+	}
+
+	private interface Check {
+		void run() throws Exception;
+	}
+
+	/** 저장소 하나를 멈춘 동안 확인하고 되살린다. */
+	private static void whilePaused(GenericContainer<?> store, Check check) throws Exception {
+		var docker = store.getDockerClient();
+		docker.pauseContainerCmd(store.getContainerId()).exec();
+		try {
+			check.run();
 		} finally {
 			docker.unpauseContainerCmd(store.getContainerId()).exec();
 		}
-		return send(affected).statusCode() == 200;
+	}
+
+	/** 시계를 옮기고, 그 뒤에 시작한 새로 읽기가 한 번 끝날 때까지 기다린다. */
+	private void moveClockTo(String time) {
+		clock.moveTo(time);
+		long before = refreshes();
+		await().pollInterval(Duration.ofMillis(10)).until(() -> refreshes() >= before + 2); // 첫 번째는 시계를 옮기기 전에 시작했을 수 있다
+	}
+
+	private long refreshes() {
+		Timer refreshes = metrics.find("tasks.scheduled.execution").timer();
+		return refreshes == null ? 0 : refreshes.count();
 	}
 
 	/** 집계가 저장하는 모양 그대로 넣는다 (aggregator 의 LatestSpeedStore, LinkSpeed). */
@@ -200,6 +248,10 @@ class ApiIntegrationTest {
 
 	private static JsonNode find(JsonNode features, String linkId) {
 		return StreamSupport.stream(features.spliterator(), false).filter(f -> f.at("/properties/link_id").asString().equals(linkId)).findFirst().orElseThrow();
+	}
+
+	private static byte[] unzip(HttpResponse<byte[]> response) throws IOException {
+		return new GZIPInputStream(new ByteArrayInputStream(response.body())).readAllBytes();
 	}
 
 	private String json(String path) throws Exception {

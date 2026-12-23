@@ -44,16 +44,18 @@ groups:
           summary: '{{ $labels.job }} 응답 100번 중 1번이 {{ printf "%.1f" $value }}초 넘게 걸린다'
           description: 요청이 몰렸는지(초당 요청, 스레드), 저장소가 느린지 본다.
 
-      # Kafka 는 지표를 모으는 대상이 아니라 up 이 없다. 대신 Kafka UI 가 Kafka 에 붙지 못하면 90초쯤 뒤부터 LAG 을 내지 않는 것으로 안다.
+      # Kafka 와 Redis 는 지표를 모으는 대상이 아니라 up 이 없다. Kafka 는 Kafka UI 가 붙지 못하면 90초쯤 뒤부터 LAG 을 내지 않는 것으로,
+      # Redis 는 제공 API 가 읽지 못하는 것으로 안다. 그동안 API 는 마지막 값을 계속 주므로 "API 이상"은 울리지 않는다(ADR 0025).
       - alert: 서비스 죽음
         expr: |
           up == 0
             or label_replace(absent(kafka_consumergroup_lag) and on() up{job="kafka-ui"} == 1, "job", "kafka", "", "")
+            or label_replace(max(roadstream_api_redis_up) == 0, "job", "redis", "", "")
         for: 1m
         labels:
           kind: 원인
         annotations:
-          summary: '{{ $labels.job }} 의 지표를 가져오지 못한다'
+          summary: '{{ $labels.job }} 에 연결하지 못한다'
           description: 'docker logs roadstream-{{ $labels.job }} 로 멈춘 이유를 보고 다시 띄운다.{{ if eq $labels.job "kafka-ui" }} 멈춘 동안에는 밀린 양을 알 수 없어 "저장이 밀림"과 "처리가 밀림"이 울리지 않는다.{{ end }}'
 
       # 다 저장해도 0 이 아니라 6 이다(파티션 6개마다 트랜잭션이 끝났다는 표시가 하나씩 남는다). 새 구간이 나오면 링크 수만큼 한꺼번에

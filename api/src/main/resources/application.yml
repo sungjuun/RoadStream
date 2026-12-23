@@ -31,6 +31,11 @@ server:
     mbeanregistry:
       enabled: true
 
+roadstream:
+  api:
+    # 최신 구간을 Redis 에서 읽어 응답을 미리 만들어 두는 간격
+    refresh-interval: 1s
+
 management:
   endpoints:
     web:
