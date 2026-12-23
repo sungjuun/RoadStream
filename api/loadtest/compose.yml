@@ -1,0 +1,43 @@
+# 부하 측정용 덧붙임 설정. infra/docker-compose.yml 뒤에 -f 로 붙여 쓴다 (사용법은 api/README.md).
+# 프로젝트 이름이 달라 볼륨도 따로 생긴다. 측정용 값이 개발용 Redis 에 섞이지 않는다.
+#
+# API 를 CPU 2개(서로 다른 물리 코어)에 고정하고 나머지는 다른 CPU 로 뗀다. 고정하는 이유는 ADR 0012 에 있다.
+# CPU 번호는 논리 CPU 12개인 PC 기준이다. 다른 PC 에서는 cpuset 을 맞게 고친다.
+name: roadstream-api-load
+
+services:
+  postgres:
+    cpuset: "4-11"
+
+  redis:
+    cpuset: "4-11"
+
+  api:
+    cpuset: "0,2"
+
+  # 수집부터 집계까지 띄우지 않고도 잴 수 있게, 집계가 저장하는 모양 그대로의 값을 넣는다
+  seed:
+    image: redis:8
+    profiles: [loadtest]
+    cpuset: "4-11"
+    command: ["sh", "/loadtest/seed.sh"]
+    volumes:
+      # 상대 경로는 첫 번째 compose 파일(infra/) 기준이다
+      - ../api/loadtest:/loadtest:ro
+      - ../simulator/data/network:/network:ro
+    depends_on:
+      redis:
+        condition: service_healthy
+
+  k6:
+    image: grafana/k6:2.4.0
+    profiles: [loadtest]
+    command: run --quiet /loadtest/read.js
+    cpuset: "4-11"
+    volumes:
+      - ../api/loadtest:/loadtest:ro
+    depends_on:
+      api:
+        condition: service_healthy
+      seed:
+        condition: service_completed_successfully
