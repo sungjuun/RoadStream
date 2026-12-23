@@ -2,7 +2,8 @@
 #   저장소 루트에서:  docker compose --env-file .env -f infra/docker-compose.yml up -d
 #   Kafka 만:         docker compose --env-file .env -f infra/docker-compose.yml up -d kafka kafka-ui
 #
-# 포트
+# 포트: 모두 이 PC 에서만 접속할 수 있다. Kafka, Redis, Kafka UI, 지표에는 인증이 없어 네트워크에는 열지 않는다.
+#       ::1 에도 여는 이유: Windows 에서 localhost 는 ::1 부터 시도한다. 127.0.0.1 에만 열면 연결할 때마다 최대 2초를 기다린다.
 #   9094  Kafka (호스트에서 접속: localhost:9094)   ※ 컨테이너끼리는 kafka:9092
 #   8080  collector (수집 API, /swagger-ui.html, /actuator)
 #   8081  Kafka UI (토픽·메시지 확인)
@@ -11,7 +12,7 @@
 #   8084  api (제공 API, /swagger-ui.html, /actuator)
 #   8085  web (소통 상황 지도)
 #   5433  PostgreSQL + PostGIS (호스트에 이미 설치된 PostgreSQL 의 5432 와 겹치지 않게 5433)
-#   6380  Redis (이 PC 에서만 접속할 수 있다. 비밀번호가 없어 네트워크에는 열지 않는다)
+#   6380  Redis
 #
 # 메모리: 자바 컨테이너는 한도의 75% 까지 힙을 쓴다(Dockerfile). 한도가 없으면 저마다 Docker 전체 메모리를 기준으로 잡으므로
 #         자바 컨테이너마다 mem_limit 을 둔다.
@@ -22,7 +23,8 @@ services:
     image: apache/kafka:4.4.0
     container_name: roadstream-kafka
     ports:
-      - "9094:9094"
+      - "127.0.0.1:9094:9094"
+      - "[::1]:9094:9094"
     environment:
       # KRaft 단일 노드: 이 노드가 브로커와 컨트롤러(메타데이터 관리)를 겸한다. ZooKeeper 불필요.
       KAFKA_NODE_ID: 1
@@ -56,7 +58,8 @@ services:
     image: kafbat/kafka-ui:v1.5.1
     container_name: roadstream-kafka-ui
     ports:
-      - "8081:8080"
+      - "127.0.0.1:8081:8080"
+      - "[::1]:8081:8080"
     environment:
       KAFKA_CLUSTERS_0_NAME: roadstream-local
       KAFKA_CLUSTERS_0_BOOTSTRAPSERVERS: kafka:9092
@@ -71,7 +74,8 @@ services:
     container_name: roadstream-collector
     mem_limit: 1g
     ports:
-      - "8080:8080"
+      - "127.0.0.1:8080:8080"
+      - "[::1]:8080:8080"
     environment:
       KAFKA_BOOTSTRAP_SERVERS: kafka:9092
       COLLECTOR_API_KEY: ${COLLECTOR_API_KEY:?.env 에 COLLECTOR_API_KEY 를 설정한다}
@@ -89,7 +93,8 @@ services:
     image: postgis/postgis:16-3.5
     container_name: roadstream-postgres
     ports:
-      - "5433:5432"
+      - "127.0.0.1:5433:5432"
+      - "[::1]:5433:5432"
     environment:
       POSTGRES_DB: roadstream
       POSTGRES_USER: roadstream
@@ -109,6 +114,7 @@ services:
     container_name: roadstream-redis
     ports:
       - "127.0.0.1:6380:6379"
+      - "[::1]:6380:6379"
     volumes:
       - redis-data:/data
     healthcheck:
@@ -147,7 +153,8 @@ services:
     container_name: roadstream-matcher
     mem_limit: 1g
     ports:
-      - "8082:8082"
+      - "127.0.0.1:8082:8082"
+      - "[::1]:8082:8082"
     environment:
       KAFKA_BOOTSTRAP_SERVERS: kafka:9092
       NETWORK_DB_URL: jdbc:postgresql://postgres:5432/roadstream
@@ -175,7 +182,8 @@ services:
     container_name: roadstream-aggregator
     mem_limit: 1g
     ports:
-      - "8083:8083"
+      - "127.0.0.1:8083:8083"
+      - "[::1]:8083:8083"
     environment:
       KAFKA_BOOTSTRAP_SERVERS: kafka:9092
       REDIS_HOST: redis
@@ -205,7 +213,8 @@ services:
     container_name: roadstream-api
     mem_limit: 1g
     ports:
-      - "8084:8084"
+      - "127.0.0.1:8084:8084"
+      - "[::1]:8084:8084"
     environment:
       REDIS_HOST: redis
       REDIS_PORT: 6379
@@ -230,7 +239,8 @@ services:
     image: roadstream/web:dev
     container_name: roadstream-web
     ports:
-      - "8085:80"
+      - "127.0.0.1:8085:80"
+      - "[::1]:8085:80"
     depends_on:
       api:
         condition: service_healthy
