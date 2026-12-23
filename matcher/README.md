@@ -55,6 +55,13 @@ cd matcher
 .\gradlew.bat evaluate                             # 다른 데이터로 재려면 -Pdata=<폴더>
 ```
 
+매칭 결과를 `gps.matched.v1` 과 같은 형식의 파일(`<데이터 폴더>/matched.jsonl`)로 남길 수도 있다.
+다음 단계인 5분 집계의 정확도를 Kafka 없이 잴 때 쓴다.
+
+```powershell
+.\gradlew.bat exportMatched                        # 다른 데이터는 -Pdata=<폴더>
+```
+
 ## 테스트
 
 ```powershell

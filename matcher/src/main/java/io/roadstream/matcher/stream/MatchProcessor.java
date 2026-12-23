@@ -123,17 +123,10 @@ final class MatchProcessor extends ContextualProcessor<String, RawGps, String, M
 	private void send(String vehicleId, List<MatchedPoint> points) {
 		long now = context().currentSystemTimeMs();
 		for (MatchedPoint point : points) {
-			MatchedGps matched = new MatchedGps(MatchedGps.SCHEMA_VERSION, vehicleId, point.tsMs(),
-					network.link(point.link()).id(), roundToDecimeter(point.offset()), roundToDecimeter(point.distance()),
-					point.speedKmh(), point.late(), now);
+			MatchedGps matched = MatchedGps.of(vehicleId, network.link(point.link()).id(), point, now);
 			context().forward(new Record<>(vehicleId, matched, point.tsMs())); // 레코드 타임스탬프 = 측정 시각
 			metrics.matched(point.late(), now - point.tsMs(), point.distance());
 		}
-	}
-
-	/** GPS 오차가 수 m 라서 그보다 작은 자리는 의미가 없다. */
-	private static double roundToDecimeter(double meters) {
-		return Math.round(meters * 10) / 10.0;
 	}
 
 	@Override

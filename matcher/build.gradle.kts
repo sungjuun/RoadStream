@@ -63,3 +63,14 @@ tasks.register<JavaExec>("evaluate") {
 	args("../simulator/data/network/links.geojson", (findProperty("data") ?: "../simulator/data/output").toString())
 	jvmArgs("-Dstdout.encoding=UTF-8", "-Dfile.encoding=UTF-8")
 }
+
+// 매칭 결과를 gps.matched.v1 과 같은 형식의 파일로 남긴다: ./gradlew exportMatched  (다른 데이터는 -Pdata=<폴더>)
+// 5분 집계(aggregator/)의 정확도를 Kafka 없이 잴 때 입력으로 쓴다
+tasks.register<JavaExec>("exportMatched") {
+	group = "verification"
+	description = "시뮬레이터 GPS 를 매칭한 결과를 <데이터 폴더>/matched.jsonl 로 쓴다"
+	classpath = evalSources.runtimeClasspath
+	mainClass = "io.roadstream.matcher.eval.ExportMain"
+	args("../simulator/data/network/links.geojson", (findProperty("data") ?: "../simulator/data/output").toString())
+	jvmArgs("-Dstdout.encoding=UTF-8", "-Dfile.encoding=UTF-8")
+}
