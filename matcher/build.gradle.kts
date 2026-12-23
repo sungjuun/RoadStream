@@ -1,0 +1,63 @@
+plugins {
+	java
+	id("org.springframework.boot") version "4.2.0"
+	id("io.spring.dependency-management") version "1.1.7"
+}
+
+group = "io.roadstream"
+version = "0.0.1-SNAPSHOT"
+description = "RoadStream HMM map matcher"
+
+java {
+	toolchain {
+		languageVersion = JavaLanguageVersion.of(17)
+	}
+}
+
+repositories {
+	mavenCentral()
+}
+
+// 정확도 평가 도구. 정답 데이터가 있어야 돌릴 수 있는 개발용 코드라서 배포하는 jar 에 넣지 않으려고 소스를 나눈다.
+val evalSources: SourceSet = sourceSets.create("eval") {
+	compileClasspath += sourceSets.main.get().output
+	runtimeClasspath += sourceSets.main.get().output
+}
+configurations["evalImplementation"].extendsFrom(configurations.implementation.get())
+configurations["evalRuntimeOnly"].extendsFrom(configurations.runtimeOnly.get())
+
+dependencies {
+	implementation("org.springframework.boot:spring-boot-starter-actuator")
+	implementation("org.springframework.boot:spring-boot-starter-kafka")
+	implementation("org.springframework.boot:spring-boot-starter-webmvc")
+	implementation("org.apache.kafka:kafka-streams")
+	implementation("org.locationtech.jts:jts-core:1.20.0")
+	runtimeOnly("io.micrometer:micrometer-registry-prometheus")
+	runtimeOnly("org.postgresql:postgresql")
+	annotationProcessor("org.springframework.boot:spring-boot-configuration-processor")
+	testImplementation(evalSources.output)
+	testImplementation("org.springframework.boot:spring-boot-starter-test")
+	testImplementation("org.springframework.boot:spring-boot-testcontainers")
+	testImplementation("org.apache.kafka:kafka-streams-test-utils")
+	testImplementation("org.testcontainers:testcontainers-junit-jupiter")
+	testImplementation("org.testcontainers:testcontainers-kafka")
+	testRuntimeOnly("org.junit.platform:junit-platform-launcher")
+}
+
+tasks.withType<Test> {
+	useJUnitPlatform()
+}
+
+tasks.withType<JavaCompile> {
+	options.encoding = "UTF-8"
+}
+
+// 정답과 대조해 정확도 표를 출력한다: ./gradlew evaluate
+tasks.register<JavaExec>("evaluate") {
+	group = "verification"
+	description = "시뮬레이터의 정답 데이터로 맵매칭 정확도를 잰다"
+	classpath = evalSources.runtimeClasspath
+	mainClass = "io.roadstream.matcher.eval.EvaluateMain"
+	args("../simulator/data/network/links.geojson", "../simulator/data/output")
+	jvmArgs("-Dstdout.encoding=UTF-8", "-Dfile.encoding=UTF-8")
+}
