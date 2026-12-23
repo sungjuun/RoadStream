@@ -6,6 +6,7 @@
 #   9094  Kafka (호스트에서 접속: localhost:9094)   ※ 컨테이너끼리는 kafka:9092
 #   8080  collector (수집 API, /swagger-ui.html, /actuator)
 #   8081  Kafka UI (토픽·메시지 확인)
+#   5433  PostgreSQL + PostGIS (호스트에 이미 설치된 PostgreSQL 의 5432 와 겹치지 않게 5433)
 name: roadstream
 
 services:
@@ -75,5 +76,48 @@ services:
       retries: 12
       start_period: 30s
 
+  postgres:
+    image: postgis/postgis:16-3.5
+    container_name: roadstream-postgres
+    ports:
+      - "5433:5432"
+    environment:
+      POSTGRES_DB: roadstream
+      POSTGRES_USER: roadstream
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?.env 에 POSTGRES_PASSWORD 를 설정한다}
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      # -h 를 주어 TCP 로 확인한다. 처음 만들 때 잠깐 뜨는 초기화용 서버(소켓 전용)를 준비 완료로 착각하지 않기 위해서다.
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U roadstream -d roadstream"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+      start_period: 20s
+
+  # 도로망 적재. 한 번 실행하고 끝난다(Exited (0) 이 정상).
+  # links.geojson 을 다시 만들었으면 up 을 한 번 더 실행하면 다시 적재된다.
+  network-loader:
+    image: postgis/postgis:16-3.5
+    container_name: roadstream-network-loader
+    entrypoint: ["sh", "-c"]
+    command:
+      - |
+        test -s "$$NETWORK_FILE" || { echo "links.geojson 이 없다. simulator/README.md 의 도로망 준비(build-network)를 먼저 실행한다"; exit 1; }
+        exec psql -v ON_ERROR_STOP=1 -f /sql/road_link.sql -f /sql/load_road_link.sql
+    environment:
+      PGHOST: postgres
+      PGDATABASE: roadstream
+      PGUSER: roadstream
+      PGPASSWORD: ${POSTGRES_PASSWORD:?.env 에 POSTGRES_PASSWORD 를 설정한다}
+      NETWORK_FILE: /network/links.geojson
+    volumes:
+      - ./db:/sql:ro
+      - ../simulator/data/network:/network:ro
+    depends_on:
+      postgres:
+        condition: service_healthy
+
 volumes:
   kafka-data:
+  postgres-data:
