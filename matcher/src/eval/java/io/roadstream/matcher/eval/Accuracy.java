@@ -30,8 +30,8 @@ public record Accuracy(double all, double moving, double stopped, double opposit
 
 	public static final int UNMATCHED = -1;
 
-	private static final double MOVING_KMH = 5;
-	private static final double BOUNDARY_METERS = 30;
+	static final double MOVING_KMH = 5;
+	static final double BOUNDARY_METERS = 30;
 	private static final long PASS_TOLERANCE_MS = 15_000; // 경계에서 링크를 조금 일찍·늦게 바꾼 것은 봐준다
 
 	/** 한 링크에 연속으로 머문 구간. */
@@ -71,7 +71,8 @@ public record Accuracy(double all, double moving, double stopped, double opposit
 				100.0 * missedPasses / Math.max(1, truePasses));
 	}
 
-	private static double percent(int size, IntPredicate among, IntPredicate condition) {
+	/** among 인 점 중 condition 인 점의 비율(%). */
+	static double percent(int size, IntPredicate among, IntPredicate condition) {
 		long total = IntStream.range(0, size).filter(among).count();
 		return total == 0 ? Double.NaN : 100.0 * IntStream.range(0, size).filter(among).filter(condition).count() / total;
 	}

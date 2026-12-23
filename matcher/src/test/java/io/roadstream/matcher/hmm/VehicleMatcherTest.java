@@ -59,7 +59,7 @@ class VehicleMatcherTest {
 	@Test
 	void staysOnRoadWhenGpsDriftsToParallelRoad() {
 		RoadNetwork network = new TestNetworks().oneway("main", 0, 0, 1000, 0).oneway("side", 0, 30, 1000, 30).build();
-		VehicleMatcher matcher = matcher(network, HmmParams.WITH_HEADING_AND_SPEED);
+		VehicleMatcher matcher = matcher(network, HmmParams.DEFAULT);
 
 		for (int t = 0; t < 60; t++) {
 			boolean drifted = t >= 20 && t < 30;
@@ -74,7 +74,7 @@ class VehicleMatcherTest {
 	void followsTurnAtIntersection() {
 		RoadNetwork network = new TestNetworks()
 				.twoWay("A", 0, 0, 300, 0).twoWay("straight", 300, 0, 600, 0).twoWay("left", 300, 0, 300, 300).build();
-		VehicleMatcher matcher = matcher(network, HmmParams.WITH_HEADING_AND_SPEED);
+		VehicleMatcher matcher = matcher(network, HmmParams.DEFAULT);
 
 		for (int t = 0; t < 30; t++) {
 			add(matcher, gps(t, 5 + 10 * t, 3, KMH, EAST));
@@ -90,9 +90,48 @@ class VehicleMatcherTest {
 	}
 
 	@Test
+	void vehicleWaitingAtSignalStaysOnApproachLink() {
+		// 정지선(x=300)에서 60초 기다렸다가 직진한다. 기다리는 동안 GPS 가 앞뒤로 6m, 옆으로 8m 흔들린다
+		RoadNetwork network = new TestNetworks()
+				.twoWay("A", 0, 0, 300, 0).twoWay("B", 300, 0, 600, 0).twoWay("cross", 300, 0, 300, 300).build();
+		VehicleMatcher matcher = matcher(network, HmmParams.DEFAULT);
+		Random random = new Random(1);
+
+		for (int t = 0; t < 30; t++) {
+			add(matcher, gps(t, 10 * t, 0, KMH, EAST));
+		}
+		for (int t = 30; t < 90; t++) {
+			add(matcher, gps(t, 300 + random.nextGaussian() * 6, random.nextGaussian() * 8, 0, random.nextInt(360)));
+		}
+		for (int t = 90; t < 115; t++) {
+			add(matcher, gps(t, 305 + 10 * (t - 90), 0, KMH, EAST));
+		}
+		finish(matcher);
+
+		assertThat(links(network).subList(0, 90)).containsOnly("A");
+		assertThat(links(network).subList(92, 115)).containsOnly("B");
+	}
+
+	@Test
+	void stopInTheMiddleOfLinkIsNotPenalized() {
+		// 정체로 링크 한가운데 서는 것은 흔한 일이다. 나란한 옆 도로로 밀려나면 안 된다
+		RoadNetwork network = new TestNetworks().oneway("main", 0, 0, 1000, 0).oneway("side", 480, 25, 1400, 25).build();
+		VehicleMatcher matcher = matcher(network, HmmParams.DEFAULT);
+		for (int t = 0; t < 40; t++) {
+			add(matcher, gps(t, 100 + 10 * t, 0, KMH, EAST));
+		}
+		for (int t = 40; t < 100; t++) {
+			add(matcher, gps(t, 500, 10, 0, EAST));
+		}
+		finish(matcher);
+
+		assertThat(links(network)).containsOnly("main");
+	}
+
+	@Test
 	void reportsPlaceOnLink() {
 		RoadNetwork network = new TestNetworks().oneway("A", 0, 0, 600, 0).build();
-		VehicleMatcher matcher = matcher(network, HmmParams.WITH_HEADING_AND_SPEED);
+		VehicleMatcher matcher = matcher(network, HmmParams.DEFAULT);
 
 		add(matcher, gps(0, 123, 7, KMH, EAST));
 		finish(matcher);
@@ -108,7 +147,7 @@ class VehicleMatcherTest {
 
 	@Test
 	void decidesEachPointOnceWhenLagHasPassed() {
-		VehicleMatcher matcher = matcher(straightRoad(), HmmParams.WITH_HEADING_AND_SPEED);
+		VehicleMatcher matcher = matcher(straightRoad(), HmmParams.DEFAULT);
 
 		for (int t = 0; t < 60; t++) {
 			List<MatchedPoint> decided = matcher.add(state, onRoad(t));
@@ -123,7 +162,7 @@ class VehicleMatcherTest {
 	@Test
 	void continuesSameTrackAfterFlush() {
 		RoadNetwork network = new TestNetworks().oneway("main", 0, 0, 1000, 0).oneway("side", 0, 30, 1000, 30).build();
-		VehicleMatcher matcher = matcher(network, HmmParams.WITH_HEADING_AND_SPEED);
+		VehicleMatcher matcher = matcher(network, HmmParams.DEFAULT);
 
 		for (int t = 0; t < 20; t++) {
 			add(matcher, gps(t, 100 + 10 * t, 0, KMH, EAST));
@@ -142,7 +181,7 @@ class VehicleMatcherTest {
 
 	@Test
 	void shortDropoutDoesNotBreakTrack() {
-		VehicleMatcher matcher = matcher(straightRoad(), HmmParams.WITH_HEADING_AND_SPEED);
+		VehicleMatcher matcher = matcher(straightRoad(), HmmParams.DEFAULT);
 
 		for (int t = 0; t < 60; t++) {
 			if (t < 20 || t >= 45) {
@@ -157,7 +196,7 @@ class VehicleMatcherTest {
 
 	@Test
 	void longGapStartsNewTrackAndDecidesEverythingBeforeIt() {
-		VehicleMatcher matcher = matcher(straightRoad(), HmmParams.WITH_HEADING_AND_SPEED);
+		VehicleMatcher matcher = matcher(straightRoad(), HmmParams.DEFAULT);
 		for (int t = 0; t < 20; t++) {
 			add(matcher, onRoad(t));
 		}
@@ -172,7 +211,7 @@ class VehicleMatcherTest {
 	@Test
 	void impossibleJumpStartsNewTrack() {
 		RoadNetwork network = new TestNetworks().oneway("N", 0, 0, 0, 1000).oneway("S", 3000, 0, 3000, 1000).build();
-		VehicleMatcher matcher = matcher(network, HmmParams.WITH_HEADING_AND_SPEED);
+		VehicleMatcher matcher = matcher(network, HmmParams.DEFAULT);
 
 		add(matcher, gps(0, 0, 100, KMH, NORTH));
 		add(matcher, gps(1, 0, 110, KMH, NORTH));
@@ -187,7 +226,7 @@ class VehicleMatcherTest {
 	void jumpFasterThanAnyCarStartsNewTrackEvenIfRoadsAreConnected() {
 		RoadNetwork network = new TestNetworks()
 				.oneway("A", 0, 0, 1000, 0).oneway("ramp", 1000, 0, 1000, 200).oneway("B", 1000, 200, 0, 200).build();
-		VehicleMatcher matcher = matcher(network, HmmParams.WITH_HEADING_AND_SPEED);
+		VehicleMatcher matcher = matcher(network, HmmParams.DEFAULT);
 
 		add(matcher, gps(0, 490, 0, KMH, EAST));
 		add(matcher, gps(1, 500, 0, KMH, EAST));
@@ -200,7 +239,7 @@ class VehicleMatcherTest {
 
 	@Test
 	void leavingTheRoadNetworkStillDecidesEarlierPoints() {
-		VehicleMatcher matcher = matcher(straightRoad(), HmmParams.WITH_HEADING_AND_SPEED);
+		VehicleMatcher matcher = matcher(straightRoad(), HmmParams.DEFAULT);
 		for (int t = 0; t < 5; t++) {
 			add(matcher, onRoad(t));
 		}
@@ -218,7 +257,7 @@ class VehicleMatcherTest {
 	@Test
 	void latePointWaitsForPathAndIsAttachedByTime() {
 		RoadNetwork network = new TestNetworks().oneway("A", 0, 0, 300, 0).oneway("B", 300, 0, 600, 0).build();
-		VehicleMatcher matcher = matcher(network, HmmParams.WITH_HEADING_AND_SPEED);
+		VehicleMatcher matcher = matcher(network, HmmParams.DEFAULT);
 
 		for (int t = 0; t < 50; t++) {
 			if (t != 10) {
@@ -240,7 +279,7 @@ class VehicleMatcherTest {
 	@Test
 	void latePointAtLinkBoundaryGoesToTheCloserOfTheTwoLinks() {
 		RoadNetwork network = new TestNetworks().oneway("A", 0, 0, 305, 0).oneway("B", 305, 0, 305, 300).build();
-		VehicleMatcher matcher = matcher(network, HmmParams.WITH_HEADING_AND_SPEED);
+		VehicleMatcher matcher = matcher(network, HmmParams.DEFAULT);
 		for (int t = 0; t < 30; t++) {
 			add(matcher, gps(t, 5 + 10 * t, 0, KMH, EAST));
 		}
@@ -256,7 +295,7 @@ class VehicleMatcherTest {
 
 	@Test
 	void duplicatesAreDroppedWhereverTheOriginalIs() {
-		VehicleMatcher matcher = matcher(straightRoad(), HmmParams.WITH_HEADING_AND_SPEED);
+		VehicleMatcher matcher = matcher(straightRoad(), HmmParams.DEFAULT);
 		for (int t = 0; t < 50; t++) {
 			if (t != 45) {
 				add(matcher, onRoad(t));
@@ -277,7 +316,7 @@ class VehicleMatcherTest {
 
 	@Test
 	void pointsLaterThanTheLimitAreDropped() {
-		VehicleMatcher matcher = matcher(straightRoad(), HmmParams.WITH_HEADING_AND_SPEED);
+		VehicleMatcher matcher = matcher(straightRoad(), HmmParams.DEFAULT);
 		add(matcher, onRoad(0));
 		add(matcher, onRoad(200)); // 기준은 이 차량이 보낸 가장 최근 점이다
 		events.clear();
@@ -297,7 +336,7 @@ class VehicleMatcherTest {
 				.oneway("far", 5000, 0, 5000, 500).build();
 		for (int seed = 0; seed < 200; seed++) {
 			Random random = new Random(seed);
-			VehicleMatcher matcher = matcher(network, HmmParams.WITH_HEADING_AND_SPEED);
+			VehicleMatcher matcher = matcher(network, HmmParams.DEFAULT);
 			VehicleState vehicle = new VehicleState();
 			events.clear();
 			List<MatchedPoint> out = new ArrayList<>();

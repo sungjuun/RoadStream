@@ -7,7 +7,7 @@ import io.roadstream.matcher.network.RoadNetwork;
  * HMM 의 점수식. "이 후보가 얼마나 그럴듯한가"를 두 가지로 매긴다.
  *
  * <ul>
- * <li>관측 점수: 그 자리에 있었다면 GPS 가 이렇게 찍힐 만한가 (거리, 방향)
+ * <li>관측 점수: 그 자리에 있었다면 GPS 가 이렇게 찍힐 만한가 (거리, 방향, 정지 위치)
  * <li>이동 점수: 직전 자리에서 이 자리까지 그 시간에 도로로 갈 만한가
  * </ul>
  *
@@ -19,6 +19,8 @@ final class HmmModel {
 	private static final double BACKWARD_SLACK_METERS = 40; // GPS 흔들림으로 뒤로 간 것처럼 보일 수 있는 거리
 	private static final double MAX_SPEED_MPS = 45; // 162km/h
 	private static final double MAX_SPEED_MARGIN_METERS = 60; // 두 점의 GPS 오차 몫
+	private static final double STOPPED_KMH = 3;
+	private static final double STOP_DECAY_METERS = 20; // 링크에 들어선 지 이만큼 지날 때마다 정지 벌점이 1/e 로 준다
 
 	private final RoadNetwork network;
 	private final HmmParams params;
@@ -34,7 +36,19 @@ final class HmmModel {
 		if (params.headingSigma() > 0 && gps.speedKmh() >= params.headingMinSpeedKmh()) {
 			score -= 0.5 * square(angleBetween(candidate.heading(), gps.headingDeg()) / params.headingSigma());
 		}
+		if (gps.speedKmh() < STOPPED_KMH) {
+			score -= stopPenalty(candidate);
+		}
 		return score;
+	}
+
+	/**
+	 * 서 있는 차에 주는 벌점. 정지선은 링크가 끝나는 곳이라 앞뒤 링크와의 거리가 거의 같고, 서 있으면 방향도 쓸 수 없다.
+	 * 신호를 기다리는 차는 교차로에 들어가기 전에 서므로, 교차로를 막 지난 자리(링크 시작점 근처)에 서 있다고 보는
+	 * 후보를 덜 그럴듯하게 본다. 차가 신호 앞 대기행렬에 있을 확률이 높다는 관찰(Hofleitner 외, 2012)을 점수로 옮긴 것이다.
+	 */
+	private double stopPenalty(Candidate candidate) {
+		return params.stopPenalty() * Math.exp(-candidate.offset() / STOP_DECAY_METERS);
 	}
 
 	/** 두 점 사이에 움직였을 거리(m). */

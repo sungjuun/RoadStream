@@ -4,6 +4,7 @@ import java.io.IOException;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.Locale;
+import java.util.function.IntPredicate;
 
 import io.roadstream.matcher.hmm.HmmParams;
 import io.roadstream.matcher.hmm.VehicleMatcher.Timing;
@@ -36,14 +37,36 @@ public final class EvaluateMain {
 		row("HMM (위치만)", hmm(HmmParams.POSITION_ONLY, 30).matched());
 		row("HMM + 방향", hmm(HmmParams.WITH_HEADING, 30).matched());
 		row("HMM + 방향 + 속도", hmm(HmmParams.WITH_HEADING_AND_SPEED, 30).matched());
+		row("HMM + 방향 + 속도 + 정지 위치", hmm(HmmParams.DEFAULT, 30).matched());
 
 		System.out.println();
 		header("확정까지 기다린 시간");
-		HmmParams best = HmmParams.WITH_HEADING_AND_SPEED;
 		for (int lag : LAG_SECONDS) {
-			row(lag + "초", hmm(best, lag).matched());
+			row(lag + "초", hmm(HmmParams.DEFAULT, lag).matched());
 		}
-		System.out.printf("%n30초 확정일 때 생긴 일: %s%n", hmm(best, 30).events());
+
+		HmmRun result = hmm(HmmParams.DEFAULT, 30);
+		System.out.printf("%n30초 확정일 때 생긴 일: %s%n", result.events());
+		explainMistakes(result.matched());
+	}
+
+	/** 어떤 점에서 틀리는지 보여 준다. 다음에 무엇을 고칠지 정하는 근거다. */
+	private void explainMistakes(int[] matched) {
+		IntPredicate correct = i -> matched[i] == data.observations().get(i).trueLink();
+		IntPredicate stopped = i -> data.observations().get(i).trueSpeedKmh() < Accuracy.MOVING_KMH;
+		IntPredicate shortLink = i -> network.link(data.observations().get(i).trueLink()).length() < Accuracy.BOUNDARY_METERS;
+		IntPredicate late = i -> data.observations().get(i).delaySeconds() > 0;
+		System.out.printf(Locale.ROOT, "틀린 점 중 정지 %.0f%%%n", share(correct.negate(), stopped));
+		System.out.printf(Locale.ROOT, "정지한 점 중 30m 보다 짧은 링크에 선 점 %.0f%%, 그 점들의 정확도 %.0f%% (긴 링크에 선 점은 %.0f%%)%n",
+				share(stopped, shortLink), share(stopped.and(shortLink), correct), share(stopped.and(shortLink.negate()), correct));
+		if (data.observations().stream().anyMatch(o -> o.delaySeconds() > 0)) {
+			System.out.printf(Locale.ROOT, "늦게 온 점의 정확도 %.1f%% (제때 온 점 %.1f%%)%n", share(late, correct), share(late.negate(), correct));
+		}
+	}
+
+	/** among 인 점 중 condition 인 점의 비율(%). */
+	private double share(IntPredicate among, IntPredicate condition) {
+		return Accuracy.percent(data.observations().size(), among, condition);
 	}
 
 	private HmmRun hmm(HmmParams params, int lagSeconds) {
