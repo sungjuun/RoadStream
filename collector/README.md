@@ -22,7 +22,7 @@ simulator ──HTTP POST /api/v1/gps──▶ collector ──▶ Kafka gps.raw
 
 ```powershell
 copy .env.example .env
-# .env 의 COLLECTOR_API_KEY 를 임의의 긴 값으로 바꾼다. 예) 생성:
+# .env 의 COLLECTOR_API_KEY 와 POSTGRES_PASSWORD 를 각각 임의의 긴 값으로 바꾼다 (하나라도 없으면 compose 가 시작하지 않는다). 예) 생성:
 python -c "import secrets; print(secrets.token_urlsafe(32))"
 ```
 
@@ -31,7 +31,7 @@ python -c "import secrets; print(secrets.token_urlsafe(32))"
 모든 명령은 저장소 루트에서.
 
 ```powershell
-# A) 전부 컨테이너로: Kafka + Kafka UI + 수집기
+# A) 전부 컨테이너로: Kafka + Kafka UI + 수집기 (맵매칭과 PostGIS 도 함께 뜬다. 수집기까지만이면 끝에 collector kafka-ui 를 붙인다)
 docker compose --env-file .env -f infra/docker-compose.yml up -d --build
 
 # B) Kafka 만 컨테이너, 수집기는 로컬에서 (개발할 때). bootRun 은 루트 .env 를 읽는다
@@ -51,6 +51,8 @@ cd collector; .\gradlew.bat bootRun
 ```powershell
 .\.venv\Scripts\python -m roadstream_sim replay --speed 10
 ```
+
+10배속은 수집기만 볼 때 쓴다. 시각이 압축되므로 맵매칭까지 볼 때는 1배속으로 보낸다 ([matcher/README.md](../matcher/README.md)).
 
 정리: `docker compose --env-file .env -f infra/docker-compose.yml down` (Kafka 데이터까지 지우려면 `-v`)
 
@@ -131,7 +133,7 @@ Docker 는 정상이라 빌드와 테스트는 컨테이너 안에서 했다.
 
 - [x] 컴파일, 테스트 47개 통과. 통합 테스트는 Kafka 이미지를 compose 와 같은 `apache/kafka:4.4.0` 으로 바꿔 돌렸다.
       기본값인 `apache/kafka-native:4.4.0` 으로는 아직 돌려 보지 않았다
-- [x] `docker compose ... up -d --build` 로 Kafka 와 수집기가 healthy. Kafka UI 는 아직 띄워 보지 않았다
+- [x] `docker compose ... up -d --build` 로 Kafka 와 수집기가 healthy. Kafka UI 에서 토픽과 메시지가 보임
 - [x] replay 로 보낸 5,000건이 모두 gps.raw.v1 에 저장됨. 키·타임스탬프는 통합 테스트로 확인
 - [x] Kafka 를 멈추면 readiness 와 수집 API 가 503. 멈춘 동안 replay 한 1,000건은 다시 켠 뒤 재전송되어 1,000건 그대로 저장
 - [x] Kafka 컨테이너를 다시 만들어도 토픽과 데이터 유지

@@ -17,3 +17,8 @@
 | [0010](0010-at-least-once-delivery.md) | 전달 보장: at-least-once | 2026-12-17 |
 | [0011](0011-invalid-record-dlq.md) | 불량 레코드 DLQ 보관 | 2026-12-17 |
 | [0012](0012-load-test-method.md) | 부하 측정 방법: k6 고정 속도 전송, 수집기 CPU 고정 | 2026-12-23 |
+| [0013](0013-map-matching-algorithm.md) | 맵매칭 알고리즘: HMM + 방향·속도·정지 위치 | 2026-12-23 |
+| [0014](0014-when-to-decide.md) | 확정 시점: 30초 뒤에 한 번만 확정 | 2026-12-23 |
+| [0015](0015-kafka-streams-exactly-once.md) | 맵매칭 실시간 처리: Kafka Streams, 메모리 상태, exactly-once | 2026-12-23 |
+| [0016](0016-road-network-in-postgis.md) | 도로망: PostGIS 를 기준 데이터로, 맵매칭은 시작할 때 읽기 | 2026-12-23 |
+| [0017](0017-matched-message-format.md) | 매칭 결과 형식: 링크와 링크 안의 위치 | 2026-12-23 |
