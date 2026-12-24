@@ -1,0 +1,94 @@
+# 빈 컴퓨터에서 처음부터 확인한다. 무엇을 보는지, 실패하면 어디를 보는지는 infra/README.md 의 "자동 검사"에 있다.
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+  schedule:
+    # 코드가 그대로여도 기본 이미지처럼 밖에서 바뀌는 것이 있다. 정각에는 GitHub 이 붐벼 밀리기 쉬워서 17분에 돌린다
+    - cron: "17 9 * * 1"
+      timezone: Asia/Seoul
+
+# 저장소를 읽기만 한다. 여기에 적지 않은 권한은 모두 없다
+permissions:
+  contents: read
+
+# 같은 PR 에 다시 올리면 먼저 돌던 것은 멈춘다. main 은 올린 것마다 끝까지 돌린다
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
+
+# docker compose 가 읽는다. 비밀값이 필요 없도록 저장소에 있는 예시 값으로 띄운다
+env:
+  COMPOSE_FILE: infra/docker-compose.yml
+  COMPOSE_ENV_FILES: .env.example
+
+jobs:
+  java:
+    name: Java 테스트 (${{ matrix.module }})
+    runs-on: ubuntu-26.04
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false # 한 모듈이 실패해도 나머지 결과까지 본다
+      matrix:
+        module: [collector, matcher, aggregator, api]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: "17"
+      - run: ./gradlew --no-daemon test
+        working-directory: ${{ matrix.module }}
+      - name: 실패하면 테스트 보고서 남기기
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: test-report-${{ matrix.module }}
+          path: ${{ matrix.module }}/build/reports/tests/test
+          retention-days: 7
+
+  simulator:
+    name: 시뮬레이터 테스트
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: simulator
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.13"
+      - run: pip install -e ".[dev]" -c constraints.txt
+      - run: pytest
+
+  config:
+    name: 설정 검사
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: compose 설정 (부하 측정용까지)
+        run: |
+          docker compose config -q
+          for overlay in */loadtest/compose.yml; do
+            docker compose -f infra/docker-compose.yml -f "$overlay" config -q
+          done
+      - name: 경보 규칙 시험
+        run: docker compose run --rm --no-deps --entrypoint promtool prometheus test rules /etc/prometheus/tests/roadstream.yml
+      - name: Prometheus 설정
+        run: docker compose run --rm --no-deps --entrypoint promtool prometheus check config /etc/prometheus/prometheus.yml
+      - name: 감시 화면이 올바른 JSON 인지
+        run: for file in infra/grafana/dashboards/*.json; do python3 -m json.tool "$file" > /dev/null; done
+      # 남이 만든 도구라 내용까지 고정하고(sha256), 인터넷 없이 읽기만 하게 한다
+      - name: 워크플로 문법
+        run: docker run --rm --network none -v "$PWD:/repo:ro" -w /repo rhysd/actionlint:1.7.12@sha256:b1934ee5f1c509618f2508e6eb47ee0d3520686341fec936f3b79331f9315667

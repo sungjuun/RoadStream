@@ -1,4 +1,4 @@
-# infra — 로컬 실행과 감시
+# infra — 로컬 실행, 감시, 자동 검사
 
 | 폴더 | 내용 |
 |---|---|
@@ -66,3 +66,23 @@ docker run --rm -v "${PWD}/infra/prometheus:/etc/prometheus:ro" --entrypoint pro
 ```
 
 띄워 둔 Prometheus 에는 다시 시작해야 반영된다: `docker restart roadstream-prometheus`
+
+## 자동 검사
+
+GitHub 에 올릴 때마다 [.github/workflows/ci.yml](../.github/workflows/ci.yml) 이 빈 리눅스 컴퓨터에서 처음부터 확인한다.
+main 에 올릴 때, PR 을 열거나 고칠 때, 매주 월요일 아침에 돌고, 저장소의 Actions 탭에서 손으로 돌릴 수도 있다.
+설계 결정: [0029 자동 검사](../docs/decisions/0029-continuous-integration.md)
+
+| 검사 | 보는 것 | 실패하면 먼저 볼 것 |
+|---|---|---|
+| Java 테스트 (모듈마다) | 모듈의 테스트 전부. Kafka, PostGIS, Redis 는 테스트가 스스로 띄운다 | 실행 화면 아래의 `test-report-<모듈>`. 받아서 `index.html` 을 연다 |
+| 시뮬레이터 테스트 | `pytest`. 라이브러리는 `simulator/constraints.txt` 의 버전으로 맞춘다 | 로그 |
+| 설정 검사 | compose 파일(부하 측정용까지), 경보 규칙과 그 시험, 감시 화면 JSON, 워크플로 문법 | 실패한 단계의 이름 |
+
+비밀값은 쓰지 않는다. compose 가 요구하는 값은 `.env.example` 의 예시 값으로 채운다. 새 변수를 필수로 더하면 거기에도 적어야 통과한다.
+
+올리기 전에 이 PC 에서 돌려 보는 방법: 테스트는 모듈마다 README 에, 경보 규칙은 위에 있다. 워크플로를 고쳤으면 저장소 루트에서:
+
+```powershell
+docker run --rm --network none -v "${PWD}:/repo:ro" -w /repo rhysd/actionlint:1.7.12
+```

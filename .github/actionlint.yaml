@@ -1,0 +1,4 @@
+# actionlint 1.7.12 는 ubuntu-26.04 를 아직 몰라 없는 이름이라고 한다. 아는 판으로 올리면 지운다
+self-hosted-runner:
+  labels:
+    - ubuntu-26.04
