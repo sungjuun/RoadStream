@@ -1,0 +1,36 @@
+# -*- coding: utf-8 -*-
+# 테스트를 통과한 라이브러리 버전. 설치: pip install -e ".[dev]" -c constraints.txt  (Python 3.12 이상)
+# pyproject.toml 은 최소 버전만 정한다. 이 파일 없이 설치하면 그날의 최신판이 깔려, 같은 커밋도 날마다 결과가 달라질 수 있다.
+# 버전을 올릴 때는 새 가상환경에서 이 파일 없이 설치해 테스트한 뒤, pip list --format=freeze 의 결과로 바꾼다.
+annotated-types==0.8.0
+branca==0.8.2
+certifi==2026.11.20
+charset-normalizer==3.5.3
+colorama==0.4.6
+folium==1.0.0
+geopandas==1.2.1
+idna==3.22
+iniconfig==2.3.1
+Jinja2==3.1.6
+MarkupSafe==3.0.4
+networkx==3.7
+numpy==2.5.5
+osmnx==2.2.0
+packaging==26.4
+pandas==3.1.2
+pluggy==1.7.0
+pydantic==2.14.4
+pydantic_core==2.50.5
+Pygments==2.21.0
+pyogrio==0.13.0
+pyproj==3.8.0
+pytest==9.2.0
+python-dateutil==4.0.0
+PyYAML==6.0.5
+requests==2.34.2
+shapely==2.2.0
+typing_extensions==4.16.0
+typing-inspection==0.4.5
+tzdata==2026.6
+urllib3==2.8.1
+xyzservices==2026.9.1

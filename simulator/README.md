@@ -20,6 +20,9 @@ python -m venv .venv
 
 이후 명령은 `.\.venv\Scripts\python` 대신, 가상환경을 켠 뒤(`.\.venv\Scripts\Activate.ps1`) `python` 으로 써도 된다.
 
+이렇게 설치하면 라이브러리는 그날의 최신판이 깔린다. 테스트를 통과한 버전으로 똑같이 맞추려면 끝에 `-c constraints.txt` 를 붙인다
+(Python 3.12 이상).
+
 ## 실행
 
 모든 명령은 `simulator/` 폴더에서 실행한다 (설정의 상대경로 기준).
