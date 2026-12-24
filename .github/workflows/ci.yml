@@ -92,3 +92,28 @@ jobs:
       # 남이 만든 도구라 내용까지 고정하고(sha256), 인터넷 없이 읽기만 하게 한다
       - name: 워크플로 문법
         run: docker run --rm --network none -v "$PWD:/repo:ro" -w /repo rhysd/actionlint:1.7.12@sha256:b1934ee5f1c509618f2508e6eb47ee0d3520686341fec936f3b79331f9315667
+
+  # 캐시를 쓰지 않는다. 이미지가 처음부터 만들어지는지가 보려는 것이다. 웹 이미지는 만드는 도중에 웹의 테스트도 돌린다
+  stack:
+    name: 이미지 빌드와 전체 흐름
+    runs-on: ubuntu-26.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: 이미지 다섯 개를 처음부터 만들기
+        run: docker compose build
+      - name: 표본 도로망 놓기
+        run: |
+          mkdir -p simulator/data/network
+          gunzip -c matcher/src/test/resources/sample/links.geojson.gz > simulator/data/network/links.geojson
+      - name: 전체 띄우기
+        run: docker compose up -d --quiet-pull --wait --wait-timeout 180
+      - name: 표본 GPS 를 보내 지도 주소에서 속도 확인
+        run: python3 infra/ci/flow_check.py
+      - name: 실패하면 상태와 로그 보기
+        if: failure()
+        run: |
+          docker compose ps -a
+          docker compose logs --tail 80

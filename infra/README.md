@@ -4,6 +4,7 @@
 |---|---|
 | `docker-compose.yml` | 모든 서비스. 띄우는 방법은 [저장소 README](../README.md) 의 "한 번에 띄우기"에 있다 |
 | `db/` | PostgreSQL 표 만들기, 도로망 적재 |
+| `ci/` | 자동 검사에서 전체가 흐르는지 보는 스크립트 |
 | `prometheus/` | 지표 모으기, 경보 규칙(`rules/`)과 그 시험(`tests/`) |
 | `grafana/` | 감시 화면(`dashboards/`)과 데이터 연결(`provisioning/`) |
 
@@ -71,13 +72,15 @@ docker run --rm -v "${PWD}/infra/prometheus:/etc/prometheus:ro" --entrypoint pro
 
 GitHub 에 올릴 때마다 [.github/workflows/ci.yml](../.github/workflows/ci.yml) 이 빈 리눅스 컴퓨터에서 처음부터 확인한다.
 main 에 올릴 때, PR 을 열거나 고칠 때, 매주 월요일 아침에 돌고, 저장소의 Actions 탭에서 손으로 돌릴 수도 있다.
-설계 결정: [0029 자동 검사](../docs/decisions/0029-continuous-integration.md), [0030 권한과 남이 만든 코드](../docs/decisions/0030-ci-permissions.md)
+설계 결정: [0029 자동 검사](../docs/decisions/0029-continuous-integration.md), [0030 권한과 남이 만든 코드](../docs/decisions/0030-ci-permissions.md),
+[0031 전체 흐름](../docs/decisions/0031-end-to-end-check.md)
 
 | 검사 | 보는 것 | 실패하면 먼저 볼 것 |
 |---|---|---|
 | Java 테스트 (모듈마다) | 모듈의 테스트 전부. Kafka, PostGIS, Redis 는 테스트가 스스로 띄운다 | 실행 화면 아래의 `test-report-<모듈>`. 받아서 `index.html` 을 연다 |
 | 시뮬레이터 테스트 | `pytest`. 라이브러리는 `simulator/constraints.txt` 의 버전으로 맞춘다 | 로그 |
 | 설정 검사 | compose 파일(부하 측정용까지), 경보 규칙과 그 시험, 감시 화면 JSON, 워크플로 문법 | 실패한 단계의 이름 |
+| 이미지 빌드와 전체 흐름 | 이미지 다섯 개를 처음부터 만들고(웹의 테스트가 여기서 돈다), 전체를 띄운 뒤 표본 GPS 를 보내 지도 주소에 속도가 나오는지 | 실패한 단계의 이름. 맨 아래에 컨테이너마다 마지막 로그가 있다 |
 
 비밀값은 쓰지 않는다. compose 가 요구하는 값은 `.env.example` 의 예시 값으로 채운다. 새 변수를 필수로 더하면 거기에도 적어야 통과한다.
 
@@ -85,4 +88,13 @@ main 에 올릴 때, PR 을 열거나 고칠 때, 매주 월요일 아침에 돌
 
 ```powershell
 docker run --rm --network none -v "${PWD}:/repo:ro" -w /repo rhysd/actionlint:1.7.12
+```
+
+전체 흐름은 이렇게 돌린다. 컨테이너 이름이 같아 함께 띄울 수 없으니 개발용을 먼저 내린다. 볼륨은 따로(`roadstream-check`)라서 개발용
+데이터는 그대로다. `simulator/` 의 도로망(`build-network`)이 있어야 한다.
+
+```powershell
+docker compose -p roadstream-check --env-file .env -f infra/docker-compose.yml up -d --build --wait
+python infra/ci/flow_check.py
+docker compose -p roadstream-check --env-file .env -f infra/docker-compose.yml down -v
 ```
