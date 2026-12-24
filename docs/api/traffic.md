@@ -1,6 +1,6 @@
 # 제공 API (api) v1
 
-설계 근거: [ADR 0022](../decisions/0022-traffic-api.md), [0025](../decisions/0025-response-cache.md), 값의 뜻: [0018](../decisions/0018-representative-speed.md), [0019](../decisions/0019-when-to-publish.md).
+설계 근거: [ADR 0022](../decisions/0022-traffic-api.md), [0025](../decisions/0025-response-cache.md), 값의 뜻: [0018](../decisions/0018-representative-speed.md), [0019](../decisions/0019-when-to-publish.md), [0027](../decisions/0027-probe-share.md).
 실행 중에는 Swagger UI(`http://localhost:8084/swagger-ui.html`)에서도 볼 수 있다.
 
 모든 시각은 ISO 8601 이고 응답은 한국 시간(`+09:00`)이다. 속도는 km/h, 거리는 m 다.
@@ -38,9 +38,10 @@
 |---|---|
 | `window_start`, `window_end` | 속도를 낸 구간. 최근 1시간 안에 공개된 값이 없으면 둘 다 null 이고 `links` 는 비어 있다 |
 | `links` | 값이 있는 링크만 담는다. **여기 없는 링크는 지나간 차가 없어 "정보 없음"이다** |
+| `speed_kmh` | 대표속도 (0.1km/h 단위). 집계에 GPS 를 보내는 차가 일부라고 설정했으면(`PROBE_SHARE` 가 1보다 작으면), 점이 적은 링크의 값은 신호에 서 있던 시간을 앞 30분에서 빌려 낸 것이다 |
 | `level` | `SMOOTH` 원활, `SLOW` 서행, `CONGESTED` 정체 |
-| `vehicle_count` | 값을 낸 차량 수. 1~2대면 실제와 많이 다를 수 있다 |
-| `point_count` | 값을 낸 GPS 점 수 |
+| `vehicle_count` | 이 구간에 지나간 차량 수. 빌려 온 앞 구간의 차는 세지 않는다. 1~2대면 실제와 많이 다를 수 있다 |
+| `point_count` | 이 구간의 GPS 점 수. 마찬가지로 앞 구간의 점은 세지 않는다 |
 
 집계나 저장소가 멈추면 마지막으로 내주던 구간을 최대 1시간까지 계속 주므로, `window_end` 가 지금보다 한참 전인지 확인한다.
 새 구간의 링크가 모이는 동안에는 앞 구간을 준다. 집계가 공개하는 도중에 멈추면 드물게 일부 링크만 담길 수 있다.

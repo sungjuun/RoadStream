@@ -21,6 +21,7 @@
 | 수집 | 15만 건/초까지 p99 60ms 이하. 유실 0, 중복 0 |
 | 맵매칭 | 정확도 93.9% (달리는 중 96.6%), 5.5만 건/초 |
 | 5분 대표속도 | 실제 속도와의 평균 오차 2.2km/h, 소통 등급(지도의 색) 일치 92%, 20만 건/초 |
+| 차 열에 하나만 GPS 를 보낼 때 | 평균 오차 8.65 → 5.85km/h, 소통 등급 일치 71 → 77%. 점이 적은 링크는 신호에 서 있던 시간을 앞 30분에서 빌려 값을 낸다 (`PROBE_SHARE=0.1`. 시뮬레이터는 모든 차가 보내므로 기본값은 1) |
 | 제공 API | 최신 속도 응답 초당 15,000건까지 p99 20ms 이하. 응답 캐시를 넣기 전에는 초당 735건에서 막혔다 |
 | 지연 | 5분 구간이 끝나고 70초쯤 뒤 API 에서 보인다. 지도는 30초마다 새로 읽는다 |
 | 장애 | 집계를 강제 종료하고 PostgreSQL 을 멈춰도 빠지거나 두 번 더해진 값이 없다. Redis 가 멈춰도 지도는 마지막 값으로 계속 나온다 |
@@ -33,7 +34,7 @@
 | `simulator/` | 마포구 도로망 준비 + 가상 차량 GPS 생성기 (Python) | 1주차 완료 |
 | `collector/` | 수집기: HTTP 배치 수신 → 검증 → Kafka (Java 17, Spring Boot 4.2) | 2주차 완료 |
 | `matcher/` | 맵매칭: GPS 점 → 달린 링크와 위치 (Java 17, Kafka Streams) | 3주차 완료 |
-| `aggregator/` | 5분 속도 집계 → Redis, PostgreSQL (Java 17, Kafka Streams) | 4주차 완료 |
+| `aggregator/` | 5분 속도 집계 → Redis, PostgreSQL (Java 17, Kafka Streams) | 4주차 완료, 6주차 표본이 적은 링크 |
 | `api/` | 제공 API: 도로 모양, 최신 속도와 소통 등급, 이력 (Java 17, Spring Boot 4.2) | 4주차 완료, 5주차 응답 캐시 |
 | `web/` | 소통 상황 지도 (React, MapLibre) | 4주차 완료 |
 | `infra/` | docker-compose (Kafka KRaft, Kafka UI, PostGIS, Redis, 위의 서비스 모두), 감시와 경보 (Prometheus, Grafana) | 5주차 완료, terraform 예정 |

@@ -5,9 +5,9 @@
 CREATE TABLE IF NOT EXISTS link_speed_5m (
     link_id       text NOT NULL,
     window_start  timestamptz NOT NULL,          -- 5분 구간이 시작한 시각
-    speed_kmh     double precision NOT NULL,     -- 대표속도 (0.1km/h 단위)
-    vehicle_count integer NOT NULL,              -- 값을 낸 차량 수
-    point_count   integer NOT NULL,              -- 값을 낸 점 수. 늦은 점으로 고쳐질수록 커진다
+    speed_kmh     double precision NOT NULL,     -- 대표속도 (0.1km/h 단위). 점이 적으면 앞 30분에서 빌려 낸 값일 수 있다 (ADR 0027)
+    vehicle_count integer NOT NULL,              -- 이 구간에 지나간 차량 수
+    point_count   integer NOT NULL,              -- 이 구간의 점 수. 늦은 점이 더해질수록 커진다
     updated_at    timestamptz NOT NULL DEFAULT now(),
     PRIMARY KEY (link_id, window_start)          -- 링크 하나의 기간 조회에 쓴다
 );

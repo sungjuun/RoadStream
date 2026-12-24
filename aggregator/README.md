@@ -109,7 +109,8 @@ python aggregator/loadtest/loadtest.py throughput
 # 3) 실시간: 1만 대가 1초에 한 점씩 보낼 때 밀리지 않는지, 구간이 끝나고 언제 API 에 보이는지 (약 5~10분)
 python aggregator/loadtest/loadtest.py live
 # 4) 재시작: 집계를 두 번 강제 종료하고 PostgreSQL 을 1분 멈춘 결과가, 아무 일 없이 돌린 결과와 같은지 (약 5분)
-python aggregator/loadtest/loadtest.py restart
+#    앞 구간에서 빌려 낸 값은 구간끼리 얽혀 더 까다로우므로 비율을 낮춰 확인한다
+python aggregator/loadtest/loadtest.py restart --set PROBE_SHARE=0.1
 # 5) 시험 데이터까지 지운다
 docker compose --env-file .env -f infra/docker-compose.yml -f aggregator/loadtest/compose.yml down -v --remove-orphans
 ```
@@ -141,15 +142,17 @@ docker compose --env-file .env -f infra/docker-compose.yml -f aggregator/loadtes
 | `REDIS_HOST`, `REDIS_PORT` (환경변수) | localhost, 6380 | 최신 값을 넣을 Redis |
 | `SPEED_DB_URL`, `POSTGRES_PASSWORD` (환경변수) | localhost:5433 | 이력을 넣을 PostgreSQL |
 | `AGGREGATOR_THREADS` (환경변수) | 2 | 처리 스레드 수 |
-| `PROBE_SHARE` (환경변수) | 1.0 | 도로 위의 차 가운데 GPS 를 보내는 차의 비율 (0 초과 1 이하). 1이면 잰 값 그대로 공개한다. 0.1 이면 점이 적은 구간의 값을 앞 30분에서 빌려 낸다 |
+| `PROBE_SHARE` (환경변수) | 1.0 | 도로 위의 차 가운데 GPS 를 보내는 차의 비율 (0 초과 1 이하). 1이면 잰 값 그대로 공개한다. 1보다 작으면 점이 적은 구간의 값을 앞 30분에서 빌려 낸다. 전체를 띄울 때는 저장소 루트의 `.env` 에 `PROBE_SHARE=0.1` 처럼 적는다 |
 | `roadstream.aggregator.publish-delay` | 60s | 구간이 끝나고 공개하기까지 기다리는 시간 |
 | `roadstream.aggregator.correction-limit` | 1h | 늦은 점으로 값을 고쳐 주는 한도. 합계는 뒤 구간이 빌려 갈 수 있게 30분 더 들고 있는다 |
 
-## 검증 상태 (2026-12-23)
+## 검증 상태 (2026-12-24)
 
-- [x] 테스트 43개 통과 (컨테이너 안에서 실행). 통합 테스트는 실제 Kafka 4.4.0, Redis 8, PostGIS 로 돌린다
+- [x] 테스트 65개 통과 (컨테이너 안에서 실행). 통합 테스트는 실제 Kafka 4.4.0, Redis 8, PostGIS 로 돌린다
 - [x] 가상 차량 1,000대가 42분 달리는 동안 집계를 두 번 강제 종료하고 PostgreSQL 을 1분 멈췄지만, 두 저장소의 값 5,628개가 한 번에 계산한
   값과 모두 같음 ([docs/metrics.md](../docs/metrics.md))
+- [x] `PROBE_SHARE=0.1` 로 57분 달리는 동안 집계를 두 번 강제 종료해도, 앞 구간에서 빌려 낸 값까지 8,934개가 한 번에 계산한 값과 모두 같음.
+  1이면 이 기능을 넣기 전과 똑같은 값을 냄
 - [x] 5분 구간이 끝나고 70초 뒤 API 에서 보임. 집계가 공개 직전에 죽으면 76초
 - [x] 차량 1만 대가 1초에 한 점씩 보내도 밀리지 않고 CPU 2개의 8% 만 쓴다. 쌓인 점은 초당 20만 건 소화한다
 - [ ] 집계를 여러 대로 늘려 돌려 보지 않았다. 지금은 1대로 충분하다
