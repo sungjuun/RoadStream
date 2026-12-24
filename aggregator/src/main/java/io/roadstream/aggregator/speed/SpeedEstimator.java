@@ -35,6 +35,11 @@ public final class SpeedEstimator {
 		this.probeShare = probeShare;
 	}
 
+	/** 앞 구간에서 빌려 오는가. 그렇다면 앞 구간이 바뀔 때 이 구간의 값도 달라진다. */
+	public boolean borrows(SpeedTotal total) {
+		return probeShare < 1 && total.points() < ENOUGH_POINTS;
+	}
+
 	/**
 	 * 공개할 대표속도 (km/h, 소수 첫째 자리).
 	 *
@@ -42,8 +47,7 @@ public final class SpeedEstimator {
 	 */
 	public double speedKmh(LinkWindow window, Function<LinkWindow, SpeedTotal> totals) {
 		SpeedTotal total = totals.apply(window);
-		int lacking = ENOUGH_POINTS - total.points();
-		if (probeShare == 1 || lacking <= 0) {
+		if (!borrows(total)) {
 			return total.speedKmh();
 		}
 		double distance = 0; // 앞 구간들의 속도 합, 점 수, 선 점 수
@@ -62,7 +66,7 @@ public final class SpeedEstimator {
 		if (points == 0) {
 			return total.speedKmh();
 		}
-		double part = Math.min(1, lacking / points); // 앞 구간의 점 가운데 모자란 만큼만 쓴다
+		double part = Math.min(1, (ENOUGH_POINTS - total.points()) / points); // 앞 구간의 점 가운데 모자란 만큼만 쓴다
 		double borrowed = borrow(total, part * distance, part * points, part * stopped);
 		double measured = total.speedSumKmh() / total.points();
 		return Math.round(10 * (probeShare * measured + (1 - probeShare) * borrowed)) / 10.0;

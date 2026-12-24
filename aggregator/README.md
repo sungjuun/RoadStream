@@ -2,6 +2,7 @@
 
 매칭된 점을 도로 링크별로 모아 5분 대표속도를 내고, 최신 값은 Redis 에, 이력은 PostgreSQL 에 저장한다.
 구간이 끝나고 60초 뒤에 공개하며, 그 뒤에 온 점은 더해서 고친 값을 다시 공개한다.
+도로 위의 차 가운데 일부만 GPS 를 보낼 때는(`PROBE_SHARE`), 점이 적은 구간이 신호에 서 있던 시간을 앞 30분에서 빌려 값을 낸다.
 
 ```
 Kafka gps.matched.v1 ──▶ aggregator (Kafka Streams) ──▶ Kafka link.speed.5m.v1 ─┬▶ Redis       최신 1시간
@@ -10,7 +11,9 @@ Kafka gps.matched.v1 ──▶ aggregator (Kafka Streams) ──▶ Kafka link.s
 ```
 
 설계 결정: [0018 대표속도](../docs/decisions/0018-representative-speed.md) · [0019 공개 시점](../docs/decisions/0019-when-to-publish.md) ·
-[0020 다시 나누기와 전달 보장](../docs/decisions/0020-rekey-and-delivery.md) · [0021 저장소](../docs/decisions/0021-speed-stores.md)
+[0020 다시 나누기와 전달 보장](../docs/decisions/0020-rekey-and-delivery.md) · [0021 저장소](../docs/decisions/0021-speed-stores.md) ·
+[0026 표본이 적은 링크](../docs/decisions/0026-borrow-stopped-time.md) · [0027 GPS 를 보내는 차의 비율](../docs/decisions/0027-probe-share.md) ·
+[0028 뒤 구간 다시 내기](../docs/decisions/0028-republish-later-windows.md)
 
 기술: Java 17, Spring Boot 4.2 (spring-kafka, Spring Data Redis, Spring JDBC, Actuator, Micrometer/Prometheus), Kafka Streams 4.4,
 Gradle Kotlin DSL.
@@ -88,7 +91,7 @@ docker run --rm -v "${PWD}:/repo:ro" -v roadstream-gradle:/root/.gradle -v /var/
 | `SpeedTotalTest`, `LinkWindowTest` | 합계 규칙: 평균, 차량 수, 점이 섞이는 순서와 무관한 값, 저장했다 되살리기, 구간 경계 | 불필요 |
 | `SpeedEstimatorTest` | 점이 적은 구간의 값: 신호에 서 있던 시간만 앞 30분에서 빌리는지, 손으로 계산한 값과 견준다 | 불필요 |
 | `SpeedAccuracyTest` | 표본 데이터의 정확도가 기준 아래로 떨어지면 실패 | 불필요 |
-| `SpeedTopologyTest` | 처리 흐름 전체: 공개 시점, 늦은 점, 시계가 빠른 단말, 차가 끊긴 밤, 밀린 점 따라잡기, 읽을 수 없는 메시지 | 불필요 |
+| `SpeedTopologyTest` | 처리 흐름 전체: 공개 시점, 늦은 점, 앞 구간이 바뀌면 뒤 구간도 다시 내기, 시계가 빠른 단말, 차가 끊긴 밤, 밀린 점 따라잡기, 읽을 수 없는 메시지 | 불필요 |
 | `StreamHealthIndicatorTest` | 집계가 실제로 돌고 있을 때만 준비됐다고 답하는지 | 불필요 |
 | `TruthTest`, `SpeedFormulaTest`, `JamOnsetTest` | 정확도 평가 도구 자체 | 불필요 |
 | `AggregatorIntegrationTest` | 실제 Kafka·Redis·PostGIS 로 재시작 전후 값이 같은지, PostgreSQL 이 멈췄다 돌아와도 빠짐없는지 | 필요 |
@@ -120,7 +123,7 @@ docker compose --env-file .env -f infra/docker-compose.yml -f aggregator/loadtes
 |---|---|
 | `roadstream_aggregate_points_total` | 합계에 더한 점 |
 | `roadstream_aggregate_too_late_total` | 고칠 수 있는 기한(1시간)을 넘겨 버린 점 |
-| `roadstream_aggregate_published_total{correction}` | 공개한 값. `correction="true"` 는 늦은 점을 더해 고친 값 |
+| `roadstream_aggregate_published_total{correction}` | 공개한 값. `correction="true"` 는 이 구간이나 앞 구간에 늦은 점이 더해져 고친 값 |
 | `roadstream_aggregate_publish_delay_ms` | 구간이 끝나고 처음 공개할 때까지 걸린 시간 (p50, p99) |
 | `roadstream_aggregate_windows` | 합계를 들고 있는 링크×구간 수 |
 | `spring_kafka_listener_seconds_count{name=~"(redis\|postgres)-writer-0",result="failure"}` | 저장소에 쓰지 못한 횟수. 저장소가 멈춰 있는 동안 10초쯤마다 늘어난다 |
@@ -138,8 +141,9 @@ docker compose --env-file .env -f infra/docker-compose.yml -f aggregator/loadtes
 | `REDIS_HOST`, `REDIS_PORT` (환경변수) | localhost, 6380 | 최신 값을 넣을 Redis |
 | `SPEED_DB_URL`, `POSTGRES_PASSWORD` (환경변수) | localhost:5433 | 이력을 넣을 PostgreSQL |
 | `AGGREGATOR_THREADS` (환경변수) | 2 | 처리 스레드 수 |
+| `PROBE_SHARE` (환경변수) | 1.0 | 도로 위의 차 가운데 GPS 를 보내는 차의 비율 (0 초과 1 이하). 1이면 잰 값 그대로 공개한다. 0.1 이면 점이 적은 구간의 값을 앞 30분에서 빌려 낸다 |
 | `roadstream.aggregator.publish-delay` | 60s | 구간이 끝나고 공개하기까지 기다리는 시간 |
-| `roadstream.aggregator.correction-limit` | 1h | 늦은 점으로 값을 고쳐 주는 한도 |
+| `roadstream.aggregator.correction-limit` | 1h | 늦은 점으로 값을 고쳐 주는 한도. 합계는 뒤 구간이 빌려 갈 수 있게 30분 더 들고 있는다 |
 
 ## 검증 상태 (2026-12-23)
 

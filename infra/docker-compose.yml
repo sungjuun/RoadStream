@@ -192,6 +192,8 @@ services:
       REDIS_PORT: 6379
       SPEED_DB_URL: jdbc:postgresql://postgres:5432/roadstream
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?.env 에 POSTGRES_PASSWORD 를 설정한다}
+      # 도로 위의 차 가운데 GPS 를 보내는 차의 비율 (aggregator/README.md 의 "설정")
+      PROBE_SHARE: ${PROBE_SHARE:-1.0}
     depends_on:
       # 읽을 토픽(gps.matched.v1)을 맵매칭이 만든다
       matcher:

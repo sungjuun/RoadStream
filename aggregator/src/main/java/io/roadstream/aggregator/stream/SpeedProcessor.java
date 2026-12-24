@@ -2,7 +2,12 @@ package io.roadstream.aggregator.stream;
 
 import java.time.Duration;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.stream.Collectors;
+import java.util.stream.IntStream;
 
 import org.apache.kafka.streams.KeyValue;
 import org.apache.kafka.streams.processor.PunctuationType;
@@ -14,6 +19,7 @@ import org.apache.kafka.streams.state.KeyValueStore;
 
 import io.roadstream.aggregator.metrics.AggregateMetrics;
 import io.roadstream.aggregator.speed.LinkWindow;
+import io.roadstream.aggregator.speed.SpeedEstimator;
 import io.roadstream.aggregator.speed.SpeedTotal;
 
 /**
@@ -31,8 +37,10 @@ import io.roadstream.aggregator.speed.SpeedTotal;
 final class SpeedProcessor extends ContextualProcessor<String, MatchedGps, String, LinkSpeed> {
 
 	private static final Duration CHECK_INTERVAL = Duration.ofSeconds(5);
+	private static final long LOOK_BACK_MS = SpeedEstimator.LOOK_BACK * LinkWindow.SIZE_MS;
 
 	private final String storeName;
+	private final SpeedEstimator estimator;
 	private final AggregateMetrics metrics;
 	private final long publishDelayMs;
 	private final long correctionLimitMs;
@@ -41,10 +49,11 @@ final class SpeedProcessor extends ContextualProcessor<String, MatchedGps, Strin
 
 	/**
 	 * @param publishDelay    구간이 끝나고 이만큼 지나면 공개한다
-	 * @param correctionLimit 구간이 끝나고 이만큼 지나면 더는 고치지 않고 지운다
+	 * @param correctionLimit 구간이 끝나고 이만큼 지나면 늦은 점을 더는 받지 않는다
 	 */
-	SpeedProcessor(String storeName, AggregateMetrics metrics, Duration publishDelay, Duration correctionLimit) {
+	SpeedProcessor(String storeName, SpeedEstimator estimator, AggregateMetrics metrics, Duration publishDelay, Duration correctionLimit) {
 		this.storeName = storeName;
+		this.estimator = estimator;
 		this.metrics = metrics;
 		this.publishDelayMs = publishDelay.toMillis();
 		this.correctionLimitMs = correctionLimit.toMillis();
@@ -61,7 +70,7 @@ final class SpeedProcessor extends ContextualProcessor<String, MatchedGps, Strin
 	public void process(Record<String, MatchedGps> record) {
 		LinkWindow window = LinkWindow.at(record.key(), record.timestamp());
 		if (isClosed(window)) {
-			metrics.tooLate(); // 지운 합계를 새로 만들면 점 하나짜리 값이 맞는 값을 덮어쓴다
+			metrics.tooLate(); // 이미 지운 합계일 수 있다. 새로 만들면 점 하나짜리 값이 맞는 값을 덮어쓴다
 			return;
 		}
 		SpeedTotal total = totals.get(window);
@@ -73,52 +82,77 @@ final class SpeedProcessor extends ContextualProcessor<String, MatchedGps, Strin
 		metrics.added();
 	}
 
-	/** 더는 고치지 않는 구간인가. */
+	/** 늦은 점을 더는 받지 않는 구간인가. */
 	private boolean isClosed(LinkWindow window) {
 		return window.endMs() + correctionLimitMs <= context().currentStreamTimeMs();
 	}
 
-	/**
-	 * 공개할 때가 된 구간 중 새 점이 더해진 것을 내보낸다. 이미 공개한 구간이면 고친 값이 다시 나간다.
-	 * 지우기는 내보낸 다음에 한다. 밀린 점을 따라잡을 때는 5초 사이에 측정 시각이 한 시간 넘게 흐르기도 해서,
-	 * 순서를 바꾸면 한 번도 공개하지 못한 구간이 사라진다.
-	 */
-	private void publish(long now) {
-		int seen = 0;
-		for (KeyValue<LinkWindow, SpeedTotal> entry : all()) {
-			LinkWindow window = entry.key;
-			SpeedTotal total = entry.value;
-			if (total != null && total.hasNewPoints() && now >= window.endMs() + publishDelayMs) {
-				send(window, total, now);
-			}
-			if (total == null || isClosed(window)) { // null: 형식이 바뀌어 읽을 수 없는 옛 합계
-				totals.delete(window);
-			} else {
-				seen++;
-			}
-		}
-		metrics.windowsChanged(seen - windows);
-		windows = seen;
+	/** 합계를 쓸 일이 없는 구간인가. 닫힌 뒤에도 30분 동안은 뒤 구간이 빌려 갈 수 있다. */
+	private boolean isUnused(LinkWindow window) {
+		return window.endMs() + LOOK_BACK_MS + correctionLimitMs <= context().currentStreamTimeMs();
 	}
 
-	private void send(LinkWindow window, SpeedTotal total, long now) {
-		context().forward(new Record<>(window.linkId(), LinkSpeed.of(window, total, now), window.startMs()));
+	/**
+	 * 공개할 때가 된 구간 중 값이 달라질 수 있는 것을 내보낸다. 이미 공개한 구간이면 고친 값이 다시 나간다.
+	 * <ul>
+	 * <li>새 점이 더해진 구간
+	 * <li>새 점이 더해진 앞 구간에서 빌려 오는 구간. 다시 내지 않으면 언제 확인했느냐에 따라 마지막 값이 달라진다 (ADR 0028)
+	 * </ul>
+	 *
+	 * <p>지우기는 모두 내보낸 다음에 한다. 밀린 점을 따라잡을 때는 5초 사이에 측정 시각이 한 시간 넘게 흐르기도 해서,
+	 * 순서를 바꾸면 한 번도 공개하지 못한 구간이나 뒤 구간이 빌려 갈 합계가 사라진다.
+	 */
+	private void publish(long now) {
+		Map<LinkWindow, SpeedTotal> all = all();
+		List<LinkWindow> due = all.keySet().stream().filter(window -> now >= window.endMs() + publishDelayMs).toList();
+		Set<LinkWindow> changed = due.stream().filter(window -> all.get(window).hasNewPoints()).collect(Collectors.toSet());
+		for (LinkWindow window : due) {
+			if (changed.contains(window) || borrowsFrom(changed, window, all.get(window))) {
+				send(window, all, now);
+			}
+		}
+		List<LinkWindow> unused = all.keySet().stream().filter(this::isUnused).toList();
+		unused.forEach(totals::delete);
+		int kept = all.size() - unused.size();
+		metrics.windowsChanged(kept - windows);
+		windows = kept;
+	}
+
+	private boolean borrowsFrom(Set<LinkWindow> changed, LinkWindow window, SpeedTotal total) {
+		return estimator.borrows(total) && IntStream.rangeClosed(1, SpeedEstimator.LOOK_BACK).anyMatch(i -> changed.contains(window.before(i)));
+	}
+
+	private void send(LinkWindow window, Map<LinkWindow, SpeedTotal> all, long now) {
+		SpeedTotal total = all.get(window);
+		LinkSpeed speed = LinkSpeed.of(window, total, estimator.speedKmh(window, all::get), now);
+		context().forward(new Record<>(window.linkId(), speed, window.startMs()));
 		if (total.wasPublished()) {
 			metrics.corrected();
 		} else {
 			metrics.published(now - window.endMs());
 		}
-		total.markPublished();
-		totals.put(window, total);
+		if (total.hasNewPoints()) {
+			total.markPublished();
+			totals.put(window, total);
+		}
 	}
 
-	/** 들고 있는 합계 전부. 링크마다 한 시간 남짓한 구간만 있어 5초마다 모두 훑어도 가볍다. */
-	private List<KeyValue<LinkWindow, SpeedTotal>> all() {
-		List<KeyValue<LinkWindow, SpeedTotal>> entries = new ArrayList<>();
+	/** 들고 있는 합계 전부. 링크마다 한 시간 반 남짓한 구간만 있어 5초마다 모두 훑어도 가볍다. */
+	private Map<LinkWindow, SpeedTotal> all() {
+		Map<LinkWindow, SpeedTotal> readable = new LinkedHashMap<>();
+		List<LinkWindow> unreadable = new ArrayList<>(); // 형식이 바뀌기 전의 옛 합계
 		try (KeyValueIterator<LinkWindow, SpeedTotal> all = totals.all()) {
-			all.forEachRemaining(entries::add);
+			while (all.hasNext()) {
+				KeyValue<LinkWindow, SpeedTotal> entry = all.next();
+				if (entry.value == null) {
+					unreadable.add(entry.key);
+				} else {
+					readable.put(entry.key, entry.value);
+				}
+			}
 		}
-		return entries;
+		unreadable.forEach(totals::delete);
+		return readable;
 	}
 
 	@Override

@@ -38,10 +38,15 @@ import io.roadstream.aggregator.stream.LinkSpeed;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
-/** 진짜 Kafka, Redis, PostgreSQL 을 띄워 끝까지 확인한다. Docker 가 필요하다. */
+/**
+ * 진짜 Kafka, Redis, PostgreSQL 을 띄워 끝까지 확인한다. Docker 가 필요하다.
+ * 앞 구간에서 빌려 오면 구간끼리 얽혀 재시작이 더 까다로우므로, 차의 10%만 GPS 를 보내는 것으로 둔다.
+ */
 @Import(TestInfrastructure.class)
-@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
+@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT, properties = "PROBE_SHARE=" + AggregatorIntegrationTest.PROBE_SHARE)
 class AggregatorIntegrationTest {
+
+	static final double PROBE_SHARE = 0.1;
 
 	/** 15분 전쯤에 시작한 5분 구간. 끝난 지 1분이 넘어, 점을 더하는 대로 5초마다 공개된다. */
 	static final long RECENT = LinkWindow.at("", System.currentTimeMillis() - Duration.ofMinutes(15).toMillis()).startMs();
@@ -76,7 +81,7 @@ class AggregatorIntegrationTest {
 	@Test
 	void restartInTheMiddleChangesNothing() throws Exception {
 		List<MatchedPoint> points = moveToRecentPast(SampleData.POINTS);
-		Map<LinkWindow, String> expected = SampleData.expected(points);
+		Map<LinkWindow, String> expected = SampleData.expected(points, PROBE_SHARE);
 
 		send(points.subList(0, points.size() / 2));
 		await().atMost(Duration.ofSeconds(60)).until(() -> !inPostgres().isEmpty()); // 더하는 중에 첫 값이 나왔다
@@ -99,11 +104,12 @@ class AggregatorIntegrationTest {
 	void historyKeepsTheMostCompleteValue() {
 		history.write(List.of(speed("TEST-A", RECENT, 40, 10)));
 		history.write(List.of(speed("TEST-A", RECENT, 35, 12), speed("TEST-A", RECENT, 34, 13))); // 늦은 점으로 두 번 고쳐졌다
+		history.write(List.of(speed("TEST-A", RECENT, 31, 13))); // 앞 구간이 바뀌어 다시 냈다. 점 수는 그대로다
 		history.write(List.of(speed("TEST-A", RECENT, 40, 10))); // 토픽을 처음부터 다시 읽었다
 
 		assertThat(jdbc.queryForList("SELECT speed_kmh, point_count, window_start FROM link_speed_5m WHERE link_id = 'TEST-A'")).singleElement()
 				.satisfies(row -> {
-					assertThat(row).containsEntry("speed_kmh", 34.0).containsEntry("point_count", 13);
+					assertThat(row).containsEntry("speed_kmh", 31.0).containsEntry("point_count", 13);
 					assertThat(((java.sql.Timestamp) row.get("window_start")).getTime()).isEqualTo(RECENT);
 				});
 	}

@@ -13,6 +13,7 @@ import org.springframework.kafka.config.StreamsBuilderFactoryBeanConfigurer;
 import org.springframework.kafka.config.TopicBuilder;
 
 import io.roadstream.aggregator.metrics.AggregateMetrics;
+import io.roadstream.aggregator.speed.SpeedEstimator;
 import io.roadstream.aggregator.stream.SpeedTopology;
 
 /** Kafka Streams 연결. 실행 설정은 application.yml 의 spring.kafka.streams 에 있다. */
@@ -24,7 +25,8 @@ public class StreamConfig {
 
 	@Bean
 	SpeedTopology speedTopology(StreamsBuilder builder, AggregatorProperties props, AggregateMetrics metrics) {
-		SpeedTopology topology = new SpeedTopology(props.publishDelay(), props.correctionLimit(), metrics);
+		log.info("GPS 를 보내는 차의 비율: {}", props.probeShare());
+		SpeedTopology topology = new SpeedTopology(props.publishDelay(), props.correctionLimit(), new SpeedEstimator(props.probeShare()), metrics);
 		topology.addTo(builder, props.topics().matched(), props.topics().speed(), props.topics().partitions());
 		return topology;
 	}

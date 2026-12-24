@@ -14,7 +14,7 @@ import io.micrometer.core.instrument.MeterRegistry;
  * <ul>
  * <li>roadstream_aggregate_points_total: 합계에 더한 점
  * <li>roadstream_aggregate_too_late_total: 고칠 수 있는 기한(1시간)을 넘겨 버린 점
- * <li>roadstream_aggregate_published_total{correction}: 공개한 값. correction 이 true 면 늦은 점을 더해 고친 값이다
+ * <li>roadstream_aggregate_published_total{correction}: 공개한 값. correction 이 true 면 이 구간이나 앞 구간에 늦은 점이 더해져 고친 값이다
  * <li>roadstream_aggregate_publish_delay_ms: 구간이 끝나고 처음 공개할 때까지 걸린 시간
  * <li>roadstream_aggregate_windows: 합계를 들고 있는 링크×구간 수
  * </ul>

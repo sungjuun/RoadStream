@@ -22,6 +22,7 @@ import org.apache.kafka.streams.state.Stores;
 
 import io.roadstream.aggregator.metrics.AggregateMetrics;
 import io.roadstream.aggregator.speed.LinkWindow;
+import io.roadstream.aggregator.speed.SpeedEstimator;
 import io.roadstream.aggregator.speed.SpeedTotal;
 
 /**
@@ -59,11 +60,13 @@ public final class SpeedTopology implements ProcessorSupplier<String, MatchedGps
 
 	private final Duration publishDelay;
 	private final Duration correctionLimit;
+	private final SpeedEstimator estimator;
 	private final AggregateMetrics metrics;
 
-	public SpeedTopology(Duration publishDelay, Duration correctionLimit, AggregateMetrics metrics) {
+	public SpeedTopology(Duration publishDelay, Duration correctionLimit, SpeedEstimator estimator, AggregateMetrics metrics) {
 		this.publishDelay = publishDelay;
 		this.correctionLimit = correctionLimit;
+		this.estimator = estimator;
 		this.metrics = metrics;
 	}
 
@@ -79,7 +82,7 @@ public final class SpeedTopology implements ProcessorSupplier<String, MatchedGps
 
 	@Override
 	public Processor<String, MatchedGps, String, LinkSpeed> get() {
-		return new SpeedProcessor(STORE, metrics, publishDelay, correctionLimit);
+		return new SpeedProcessor(STORE, estimator, metrics, publishDelay, correctionLimit);
 	}
 
 	@Override

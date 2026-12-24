@@ -78,6 +78,9 @@ roadstream:
     # 맵매칭이 점을 30초 뒤에 확정하고 늦게 오는 점도 있다. 60초면 2천 점 중 1점만 놓친다 (docs/metrics.md)
     publish-delay: 60s
     correction-limit: 1h
+    # 도로 위의 차 가운데 GPS 를 보내는 차의 비율. 시뮬레이터는 모든 차가 보내므로 1이다.
+    # 1보다 작으면, 점이 적은 구간은 신호에 서 있던 시간을 앞 30분에서 빌려 값을 낸다 (docs/decisions/0026, 0027)
+    probe-share: ${PROBE_SHARE:1.0}
     topics:
       matched: gps.matched.v1
       speed: link.speed.5m.v1
