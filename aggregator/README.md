@@ -50,8 +50,9 @@ docker run --rm -v "${PWD}:/repo:ro" -v "${PWD}/simulator/data:/repo/simulator/d
 
 ### 도로 위의 차 일부만 GPS 를 보낼 때
 
-`-Pvehicles=100` 은 그 100대만 GPS 를 보낸 것으로 보고 값을 낸다. 참값은 그대로 모든 차로 낸다. 어느 100대냐에 따라 결과가 조금씩
-다르므로, `-Pgroups=10` 을 더해 100대씩 10조를 따로 재서 합친다. 자료는 두 벌이다.
+`-Pvehicles=100` 은 그 100대만 GPS 를 보낸 것으로 보고 값을 낸다. 참값은 그대로 모든 차로 낸다. 점이 적은 구간은 신호에 서 있던
+시간을 앞 30분에서 빌려 공개하므로([0026](../docs/decisions/0026-borrow-stopped-time.md)), 표마다 잰 값과 "빌린 뒤"의 값이 나란히 나온다.
+어느 100대냐에 따라 결과가 조금씩 다르므로, `-Pgroups=10` 을 더해 100대씩 10조를 따로 재서 합친다. 자료는 두 벌이다.
 
 | 자료 | 내용 |
 |---|---|
@@ -85,6 +86,7 @@ docker run --rm -v "${PWD}:/repo:ro" -v roadstream-gradle:/root/.gradle -v /var/
 | 테스트 | 범위 | Docker |
 |---|---|---|
 | `SpeedTotalTest`, `LinkWindowTest` | 합계 규칙: 평균, 차량 수, 점이 섞이는 순서와 무관한 값, 저장했다 되살리기, 구간 경계 | 불필요 |
+| `SpeedEstimatorTest` | 점이 적은 구간의 값: 신호에 서 있던 시간만 앞 30분에서 빌리는지, 손으로 계산한 값과 견준다 | 불필요 |
 | `SpeedAccuracyTest` | 표본 데이터의 정확도가 기준 아래로 떨어지면 실패 | 불필요 |
 | `SpeedTopologyTest` | 처리 흐름 전체: 공개 시점, 늦은 점, 시계가 빠른 단말, 차가 끊긴 밤, 밀린 점 따라잡기, 읽을 수 없는 메시지 | 불필요 |
 | `StreamHealthIndicatorTest` | 집계가 실제로 돌고 있을 때만 준비됐다고 답하는지 | 불필요 |

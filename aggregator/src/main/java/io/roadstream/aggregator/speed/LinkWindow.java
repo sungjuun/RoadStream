@@ -15,4 +15,9 @@ public record LinkWindow(String linkId, long startMs) {
 	public long endMs() {
 		return startMs + SIZE_MS;
 	}
+
+	/** 같은 링크의 앞 구간. 1이면 바로 앞이다. */
+	public LinkWindow before(int count) {
+		return new LinkWindow(linkId, startMs - count * SIZE_MS);
+	}
 }

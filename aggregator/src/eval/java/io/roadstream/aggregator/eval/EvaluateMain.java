@@ -19,49 +19,56 @@ import java.util.stream.Collectors;
 import io.roadstream.aggregator.eval.RoadLinks.Link;
 import io.roadstream.aggregator.eval.Truth.Travel;
 import io.roadstream.aggregator.speed.LinkWindow;
+import io.roadstream.aggregator.speed.SpeedEstimator;
 import io.roadstream.aggregator.speed.SpeedTotal;
 
 /**
  * 시뮬레이터 정답과 대조해 대표속도의 오차 표를 출력한다. 실행: ./gradlew evaluate
  *
  * <p>차량 수를 주면(-Pvehicles=100) 그만큼의 차량이 보낸 점만으로 낸 값을 전체 차량의 참값과 비교한다.
- * 도로 위의 차 가운데 일부만 GPS 를 보내는 실제 상황에 가깝다. 어느 100대인지에 따라 결과가 조금씩 다르므로,
- * -Pgroups=10 을 더하면 100대씩 10조를 따로 재서 합친다.
+ * 도로 위의 차 가운데 일부만 GPS 를 보내는 실제 상황에 가깝다. 이때는 신호에 서 있던 시간을 앞 구간에서 빌려 공개하므로(ADR 0026),
+ * 잰 값과 빌린 뒤의 값을 나란히 낸다. 어느 100대인지에 따라 결과가 조금씩 다르므로, -Pgroups=10 을 더하면 100대씩 10조를 따로 재서 합친다.
  */
 public final class EvaluateMain {
 
 	private static final int[] WAIT_SECONDS = {30, 45, 60, 90, 120};
 
 	/**
-	 * GPS 를 보내는 차량 한 조.
+	 * GPS 를 보내는 차량 한 조. 합계와 속도는 운영과 같은 코드로 낸다.
 	 *
-	 * @param totals    운영과 같은 코드로 합한 구간별 합계
+	 * @param measured  구간의 점만으로 잰 속도
+	 * @param published 공개하는 속도. 점이 모자라면 앞 구간에서 빌린다
 	 * @param onTruth   점을 모두 실제로 있던 링크에 붙였다면 나왔을 속도
 	 */
-	private record Group(Map<LinkWindow, List<MatchedPoint>> points, Map<LinkWindow, SpeedTotal> totals, Map<LinkWindow, Double> onTruth) {
+	private record Group(Map<LinkWindow, List<MatchedPoint>> points, Map<LinkWindow, SpeedTotal> totals, Map<LinkWindow, Double> measured,
+			Map<LinkWindow, Double> published, Map<LinkWindow, Double> onTruth) {
 
-		static Group of(List<MatchedPoint> points, Truth truth) {
+		static Group of(List<MatchedPoint> points, Truth truth, SpeedEstimator estimator) {
 			Map<LinkWindow, List<MatchedPoint>> byWindow = MatchedPoint.byWindow(points);
 			Map<LinkWindow, SpeedTotal> totals = new HashMap<>();
 			byWindow.forEach((window, list) -> totals.put(window, MatchedPoint.total(list)));
-			return new Group(byWindow, totals, estimate(SpeedFormula.POINT_MEAN,
+			Map<LinkWindow, Double> measured = new HashMap<>();
+			Map<LinkWindow, Double> published = new HashMap<>();
+			totals.forEach((window, total) -> {
+				measured.put(window, total.speedKmh());
+				published.put(window, estimator.speedKmh(window, totals::get));
+			});
+			return new Group(byWindow, totals, measured, published, estimate(SpeedFormula.POINT_MEAN,
 					MatchedPoint.byWindow(points.stream().map(p -> p.onLink(truth.linkAt(p.vehicleId(), p.tsMs()))).toList())));
-		}
-
-		Map<LinkWindow, Double> speeds() {
-			return totals.entrySet().stream().collect(Collectors.toMap(Map.Entry::getKey, entry -> entry.getValue().speedKmh()));
 		}
 	}
 
 	private final RoadLinks links;
 	private final Map<LinkWindow, Travel> truth;
 	private final Set<LinkWindow> jamOnset;
+	private final boolean borrows; // 일부 차량만 GPS 를 보내 앞 구간에서 빌리는가
 	private final List<Group> groups = new ArrayList<>();
 
-	private EvaluateMain(RoadLinks links, Map<LinkWindow, Travel> truth, Set<LinkWindow> jamOnset) {
+	private EvaluateMain(RoadLinks links, Map<LinkWindow, Travel> truth, Set<LinkWindow> jamOnset, boolean borrows) {
 		this.links = links;
 		this.truth = truth;
 		this.jamOnset = jamOnset;
+		this.borrows = borrows;
 	}
 
 	/** @param args 도로망, 데이터 폴더, [한 조의 차량 수], [조의 수] */
@@ -72,18 +79,21 @@ public final class EvaluateMain {
 		List<String> vehicles = points.stream().map(MatchedPoint::vehicleId).distinct().sorted().toList();
 		int size = args.length > 2 ? Integer.parseInt(args[2]) : vehicles.size();
 		int groups = args.length > 3 ? Integer.parseInt(args[3]) : 1;
-		if (size < vehicles.size()) {
+		double probeShare = (double) size / vehicles.size();
+		if (probeShare < 1) {
 			System.out.printf(groups > 1 ? "차량 %,d대 중 %,d대씩 %d조가 보낸 점을 따로 재서 합친다%n" : "차량 %,d대 중 %,d대가 보낸 점만 쓴다%n",
 					vehicles.size(), size, groups);
+			System.out.printf(Locale.ROOT, "\"빌린 뒤\"는 보내는 차의 비율을 %.2f 로 두고 공개하는 값이다%n", probeShare);
 		}
 		Truth truth = Truth.read(folder.resolve("truth.jsonl"), links);
-		EvaluateMain evaluation = new EvaluateMain(links, truth.travels(), JamOnset.read(folder.resolve("run_meta.json")));
+		SpeedEstimator estimator = new SpeedEstimator(probeShare);
+		EvaluateMain evaluation = new EvaluateMain(links, truth.travels(), JamOnset.read(folder.resolve("run_meta.json")), probeShare < 1);
 		int used = 0;
 		for (int i = 0; i < groups; i++) {
 			Set<String> some = Set.copyOf(vehicles.subList(i * size, (i + 1) * size));
 			List<MatchedPoint> sent = points.stream().filter(p -> some.contains(p.vehicleId())).toList();
 			used += sent.size();
-			evaluation.groups.add(Group.of(sent, truth));
+			evaluation.groups.add(Group.of(sent, truth, estimator));
 		}
 		System.out.printf("링크 %,d개, 매칭된 점 %,d개 (%s)%n%n", links.all().size(), used, folder);
 		evaluation.run();
@@ -95,8 +105,15 @@ public final class EvaluateMain {
 			row(formula.label, group -> estimate(formula, group.points()), (group, window) -> true);
 		}
 		row("참고: 맵매칭이 완벽할 때의 산술평균", Group::onTruth, (group, window) -> true);
+		if (borrows) {
+			row("**산술평균에서 빌린 뒤**", Group::published, (group, window) -> true);
+		}
+		changed();
 		if (groups.size() > 1) {
-			spread();
+			spread("산술평균", Group::measured);
+			if (borrows) {
+				spread("빌린 뒤", Group::published);
+			}
 		}
 
 		System.out.println("\n" + Score.header("링크 길이"));
@@ -119,7 +136,7 @@ public final class EvaluateMain {
 		if (truth.keySet().stream().anyMatch(jamOnset::contains)) {
 			System.out.println("\n" + Score.header("막히기 시작한 20분"));
 			for (RoadType type : RoadType.values()) {
-				row(type.label, Group::speeds, (group, window) -> jamOnset.contains(window) && RoadType.of(links.get(window.linkId())) == type);
+				rows(type.label, (group, window) -> jamOnset.contains(window) && RoadType.of(links.get(window.linkId())) == type);
 			}
 		}
 
@@ -139,11 +156,19 @@ public final class EvaluateMain {
 	}
 
 	private void linkRow(String name, Predicate<Link> condition) {
-		row(name, Group::speeds, (group, window) -> condition.test(links.get(window.linkId())));
+		rows(name, (group, window) -> condition.test(links.get(window.linkId())));
 	}
 
 	private void vehiclesRow(String name, IntPredicate condition) {
-		row(name, Group::speeds, (group, window) -> group.totals().containsKey(window) && condition.test(group.totals().get(window).vehicles()));
+		rows(name, (group, window) -> group.totals().containsKey(window) && condition.test(group.totals().get(window).vehicles()));
+	}
+
+	/** 잰 값의 한 줄. 앞 구간에서 빌릴 때는 그 아래에 빌린 뒤의 값도 낸다. */
+	private void rows(String name, BiPredicate<Group, LinkWindow> condition) {
+		row(name, Group::measured, condition);
+		if (borrows) {
+			row(name + ", 빌린 뒤", Group::published, condition);
+		}
 	}
 
 	/** 조건에 맞는 링크×구간만 조마다 재서 합친 한 줄. 하나도 없으면 줄을 내지 않는다. */
@@ -159,16 +184,24 @@ public final class EvaluateMain {
 		}
 	}
 
+	/** 빌려서 달라진 값의 수. 모든 차가 보내면 하나도 없어야 한다. */
+	private void changed() {
+		long all = groups.stream().mapToLong(group -> group.measured().size()).sum();
+		long changed = groups.stream().mapToLong(group -> group.measured().entrySet().stream()
+				.filter(entry -> !entry.getValue().equals(group.published().get(entry.getKey()))).count()).sum();
+		System.out.printf("%n공개하는 값이 점 속도의 산술평균과 다른 링크×구간: %,d건 중 %,d건%n", all, changed);
+	}
+
 	/** 어느 차량이 보내느냐에 따라 결과가 얼마나 달라지는가. */
-	private void spread() {
+	private void spread(String name, Function<Group, Map<LinkWindow, Double>> speeds) {
 		DoubleSummaryStatistics error = new DoubleSummaryStatistics();
 		DoubleSummaryStatistics sameLevel = new DoubleSummaryStatistics();
 		for (Group group : groups) {
-			Score score = Score.of(truth, group.speeds(), links);
+			Score score = Score.of(truth, speeds.apply(group), links);
 			error.accept(score.error());
 			sameLevel.accept(score.sameLevel());
 		}
-		System.out.printf(Locale.ROOT, "%n채택한 식을 조마다 보면 평균 오차 %.2f~%.2fkm/h, 등급 일치 %.1f~%.1f%%%n", error.getMin(), error.getMax(),
+		System.out.printf(Locale.ROOT, "조마다 보면 %s: 평균 오차 %.2f~%.2fkm/h, 등급 일치 %.1f~%.1f%%%n", name, error.getMin(), error.getMax(),
 				sameLevel.getMin(), sameLevel.getMax());
 	}
 

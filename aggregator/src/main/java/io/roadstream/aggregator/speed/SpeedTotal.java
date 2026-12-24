@@ -50,6 +50,11 @@ public final class SpeedTotal {
 		return Math.round((double) speedSum / (points * 100L)) / 10.0;
 	}
 
+	/** 점 속도의 합 (km/h). 점 하나가 1초라서 달린 거리에 비례한다. */
+	double speedSumKmh() {
+		return speedSum / 1000.0;
+	}
+
 	public int points() {
 		return points;
 	}
