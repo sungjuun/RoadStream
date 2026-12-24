@@ -33,6 +33,17 @@ class SpeedTotalTest {
 	}
 
 	@Test
+	void countsPointsWhereTheVehicleStood() {
+		add("V1", 0, 30);
+		add("V1", 4.9, 2); // 멈춰 있어도 GPS 가 재는 속도는 조금 흔들린다
+		add("V1", 5, 1);
+		add("V1", 40, 10);
+
+		assertThat(total.stopped()).isEqualTo(32);
+		assertThat(total.points()).isEqualTo(43);
+	}
+
+	@Test
 	void speedIsRoundedToOneDecimal() {
 		add("V1", 10, 1);
 		add("V1", 10.1, 2);
@@ -84,25 +95,28 @@ class SpeedTotalTest {
 	@Test
 	void restoredTotalContinuesWhereItStopped() {
 		add("V1", 31.7, 3);
-		add("V2", 12.4, 2);
+		add("V2", 0, 2);
 		total.markPublished();
 		add("V3", 50, 1);
 
 		SpeedTotal restored = SpeedTotal.fromBytes(total.toBytes());
 		assertThat(restored.toBytes()).isEqualTo(total.toBytes());
 		assertThat(restored.hasNewPoints()).isTrue();
+		assertThat(restored.speedKmh()).isEqualTo(total.speedKmh());
 
-		restored.add("V2", 12.4);
+		restored.add("V2", 0);
 		assertThat(restored.vehicles()).isEqualTo(3); // 되살린 뒤에도 V2 를 다시 세지 않는다
 		assertThat(restored.points()).isEqualTo(7);
+		assertThat(restored.stopped()).isEqualTo(3);
 	}
 
 	@Test
-	void unknownFormatCannotBeContinued() {
+	void otherFormatsCannotBeContinued() {
 		byte[] bytes = total.toBytes();
-		bytes[0] = 99;
-
-		assertThat(SpeedTotal.fromBytes(bytes)).isNull();
+		for (byte format : new byte[] {1, 99}) { // 1: 선 점을 세지 않던 때의 합계
+			bytes[0] = format;
+			assertThat(SpeedTotal.fromBytes(bytes)).isNull();
+		}
 	}
 
 	private void add(String vehicle, double speedKmh, int points) {

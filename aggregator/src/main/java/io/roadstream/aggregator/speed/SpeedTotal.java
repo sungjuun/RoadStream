@@ -11,20 +11,30 @@ import java.util.Arrays;
  *
  * <p>속도는 실수가 아니라 정수(0.001km/h 단위)로 더한다. 실수는 더하는 순서에 따라 끝자리가 달라지는데, 여러 차량의 점이
  * 섞이는 순서는 재시작할 때마다 다를 수 있다. 정수로 더하면 순서와 상관없이 언제나 같은 값이 나온다.
+ *
+ * <p>선 점은 따로도 센다. 점이 1초마다 오므로 그 수가 곧 차들이 신호 등에 서 있던 시간(초)이다.
  */
 public final class SpeedTotal {
 
-	private static final byte FORMAT = 1;
-	private static final int HEADER_BYTES = 1 + Long.BYTES + 2 * Integer.BYTES;
+	/** 이보다 느리면 서 있는 것으로 본다(0.001km/h 단위). 멈춰 있어도 GPS 가 재는 속도는 0 근처에서 조금씩 흔들린다. */
+	private static final int STOPPED_BELOW = 5_000;
+
+	private static final byte FORMAT = 2;
+	private static final int HEADER_BYTES = 1 + Long.BYTES + 3 * Integer.BYTES;
 
 	private long speedSum; // 0.001km/h 단위
 	private int points;
+	private int stopped; // 그중 선 점
 	private int publishedPoints; // 마지막으로 공개할 때의 점 수
 	private long[] vehicles = {}; // 지나간 차량들. ID 를 64비트 숫자로 줄여 적는다
 
 	public void add(String vehicleId, double speedKmh) {
-		speedSum += Math.round(speedKmh * 1000);
+		long speed = Math.round(speedKmh * 1000);
+		speedSum += speed;
 		points++;
+		if (speed < STOPPED_BELOW) {
+			stopped++;
+		}
 		long vehicle = hash(vehicleId);
 		for (long known : vehicles) {
 			if (known == vehicle) {
@@ -42,6 +52,11 @@ public final class SpeedTotal {
 
 	public int points() {
 		return points;
+	}
+
+	/** 그중 서 있던 점 수. */
+	public int stopped() {
+		return stopped;
 	}
 
 	/** 지나간 차량 수. 적으면 값이 실제와 다를 수 있어 함께 내보낸다. */
@@ -64,7 +79,7 @@ public final class SpeedTotal {
 
 	public byte[] toBytes() {
 		ByteBuffer out = ByteBuffer.allocate(HEADER_BYTES + vehicles.length * Long.BYTES);
-		out.put(FORMAT).putLong(speedSum).putInt(points).putInt(publishedPoints);
+		out.put(FORMAT).putLong(speedSum).putInt(points).putInt(stopped).putInt(publishedPoints);
 		out.asLongBuffer().put(vehicles);
 		return out.array();
 	}
@@ -78,6 +93,7 @@ public final class SpeedTotal {
 		SpeedTotal total = new SpeedTotal();
 		total.speedSum = in.getLong();
 		total.points = in.getInt();
+		total.stopped = in.getInt();
 		total.publishedPoints = in.getInt();
 		total.vehicles = new long[in.remaining() / Long.BYTES];
 		in.asLongBuffer().get(total.vehicles);
