@@ -48,6 +48,27 @@ Windows 쪽 Java 가 막힌 PC 에서는 저장소 루트에서 둘을 한 번�
 docker run --rm -v "${PWD}:/repo:ro" -v "${PWD}/simulator/data:/repo/simulator/data" -v roadstream-gradle:/root/.gradle eclipse-temurin:17-jdk-noble sh -c "mkdir /tmp/r && cd /repo && cp -r matcher aggregator /tmp/r && ln -s /repo/simulator /tmp/r/simulator && cd /tmp/r/matcher && sh gradlew --no-daemon -q exportMatched && cd ../aggregator && sh gradlew --no-daemon -q evaluate"
 ```
 
+### 도로 위의 차 일부만 GPS 를 보낼 때
+
+`-Pvehicles=100` 은 그 100대만 GPS 를 보낸 것으로 보고 값을 낸다. 참값은 그대로 모든 차로 낸다. 어느 100대냐에 따라 결과가 조금씩
+다르므로, `-Pgroups=10` 을 더해 100대씩 10조를 따로 재서 합친다. 자료는 두 벌이다.
+
+| 자료 | 내용 |
+|---|---|
+| `eval_normal` | 기본 설정, 07:00~08:00. 마포대로가 10분에 걸쳐 막힌다 |
+| `eval_sudden` | [`config/sudden.yaml`](../simulator/config/sudden.yaml), 10:00~11:00. 간선도로 13곳이 2분 만에 막힌다. 값이 정체를 늦게 따라가지 않는지 본다 |
+
+```powershell
+# 1) 자료를 만든다 (벌마다 약 1분 30초, 매칭 결과까지 1.9GB. simulator/data/ 는 커밋하지 않는다)
+cd simulator
+.\.venv\Scripts\python -m roadstream_sim run --vehicles 1000 --out-dir data/eval_normal
+.\.venv\Scripts\python -m roadstream_sim --config config/sudden.yaml run --out-dir data/eval_sudden
+cd ..
+# 2) 맵매칭을 거쳐 잰다 (벌마다 약 2분)
+$data = "-Pdata=../simulator/data/eval_normal"
+docker run --rm -v "${PWD}:/repo:ro" -v "${PWD}/simulator/data:/repo/simulator/data" -v roadstream-gradle:/root/.gradle eclipse-temurin:17-jdk-noble sh -c "mkdir /tmp/r && cd /repo && cp -r matcher aggregator /tmp/r && ln -s /repo/simulator /tmp/r/simulator && cd /tmp/r/matcher && sh gradlew --no-daemon -q exportMatched $data && cd ../aggregator && sh gradlew --no-daemon -q evaluate $data -Pvehicles=100 -Pgroups=10"
+```
+
 ## 테스트
 
 ```powershell
@@ -67,7 +88,7 @@ docker run --rm -v "${PWD}:/repo:ro" -v roadstream-gradle:/root/.gradle -v /var/
 | `SpeedAccuracyTest` | 표본 데이터의 정확도가 기준 아래로 떨어지면 실패 | 불필요 |
 | `SpeedTopologyTest` | 처리 흐름 전체: 공개 시점, 늦은 점, 시계가 빠른 단말, 차가 끊긴 밤, 밀린 점 따라잡기, 읽을 수 없는 메시지 | 불필요 |
 | `StreamHealthIndicatorTest` | 집계가 실제로 돌고 있을 때만 준비됐다고 답하는지 | 불필요 |
-| `TruthTest`, `SpeedFormulaTest` | 정확도 평가 도구 자체 | 불필요 |
+| `TruthTest`, `SpeedFormulaTest`, `JamOnsetTest` | 정확도 평가 도구 자체 | 불필요 |
 | `AggregatorIntegrationTest` | 실제 Kafka·Redis·PostGIS 로 재시작 전후 값이 같은지, PostgreSQL 이 멈췄다 돌아와도 빠짐없는지 | 필요 |
 
 ## 처리량과 재시작 시험

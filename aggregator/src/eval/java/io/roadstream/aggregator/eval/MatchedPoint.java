@@ -20,8 +20,9 @@ public record MatchedPoint(String vehicleId, long tsMs, String linkId, double of
 
 	public static List<MatchedPoint> read(Path file) throws IOException {
 		List<MatchedPoint> points = new ArrayList<>();
-		JsonLines.forEach(file, row -> points.add(new MatchedPoint(row.get("vehicle_id").asString(), row.get("event_ts_ms").asLong(),
-				row.get("link_id").asString(), row.get("offset_m").asDouble(), row.get("speed_kmh").asDouble(),
+		// intern: 같은 ID 가 수백만 번 나온다. 하나만 남기고 함께 쓴다
+		JsonLines.forEach(file, row -> points.add(new MatchedPoint(row.get("vehicle_id").asString().intern(), row.get("event_ts_ms").asLong(),
+				row.get("link_id").asString().intern(), row.get("offset_m").asDouble(), row.get("speed_kmh").asDouble(),
 				row.get("matched_ts_ms").asLong())));
 		return points;
 	}

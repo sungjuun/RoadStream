@@ -1,0 +1,29 @@
+# 정확도 평가용: 도로가 2분 만에 갑자기 막히는 1시간. 대표속도가 정체를 늦게 따라가지 않는지 볼 때 쓴다 (aggregator/README.md)
+#   python -m roadstream_sim --config config/sudden.yaml run --out-dir data/eval_sudden
+# 여기 없는 항목은 코드 기본값을 쓴다. 운전 방식, 신호, 노이즈는 default.yaml 과 같다.
+
+simulation:
+  vehicles: 1000
+  start: "2026-12-17T10:00:00+09:00"
+  minutes: 60
+
+congestion:
+  ramp_minutes: 2                 # 사고가 난 것처럼 2분 만에 막힌다 (기본은 10분)
+  rules:
+    # 앞 30분은 평소대로 달린다. 속도가 떨어지기 시작하는 때는 도로마다 다르고, 5분 구간이 시작하고 0~2분 뒤다.
+    - { name: 양화로, time: "10:32-11:30", select: { name_contains: [양화로] }, speed_factor: 0.3 }
+    - { name: 독막로, time: "10:37-11:30", select: { name_contains: [독막로] }, speed_factor: 0.3 }
+    - { name: 백범로, time: "10:42-11:30", select: { name_contains: [백범로] }, speed_factor: 0.3 }
+    - { name: 월드컵로, time: "10:33-11:30", select: { name_contains: [월드컵로] }, speed_factor: 0.3 }
+    - { name: 대흥로, time: "10:38-11:30", select: { name_contains: [대흥로] }, speed_factor: 0.3 }
+    - { name: 신촌로, time: "10:43-11:30", select: { name_contains: [신촌로] }, speed_factor: 0.3 }
+    - { name: 만리재로, time: "10:34-11:30", select: { name_contains: [만리재로] }, speed_factor: 0.3 }
+    - { name: 서강로, time: "10:39-11:30", select: { name_contains: [서강로] }, speed_factor: 0.3 }
+    - { name: 토정로, time: "10:44-11:30", select: { name_contains: [토정로] }, speed_factor: 0.3 }
+    - { name: 성암로, time: "10:32-11:30", select: { name_contains: [성암로] }, speed_factor: 0.3 }
+    - { name: 동교로, time: "10:38-11:30", select: { name_contains: [동교로] }, speed_factor: 0.3 }
+    - { name: 월드컵북로, time: "10:44-11:30", select: { name_contains: [월드컵북로] }, speed_factor: 0.3 }
+    - { name: 마포대로, time: "10:37-11:30", select: { name_contains: [마포대로] }, speed_factor: 0.3 }
+    # 신호가 없는 도로에서도 늦지 않는지 함께 본다
+    - { name: 강변북로, time: "10:33-11:30", select: { highway: [trunk], name_contains: [강변북로] }, speed_factor: 0.35 }
+    - { name: 도시고속도로 연결로, time: "10:38-11:30", select: { highway: [trunk_link] }, speed_factor: 0.4 }

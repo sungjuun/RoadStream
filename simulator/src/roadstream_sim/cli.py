@@ -91,13 +91,19 @@ def cmd_run(args) -> int:
     out_dir = Path(cfg.output.dir)
     out_dir.mkdir(parents=True, exist_ok=True)
     simulation = Simulation(cfg, net, noise_factory)
-    for name, ids in simulation.congestion.affected().items():
+    congested_links = simulation.congestion.affected()
+    for name, ids in congested_links.items():
         log.info("정체 규칙 '%s': 링크 %d개", name, len(ids))
 
     with make_gps_sink(cfg.output) as gps_sink, JsonlSink(out_dir / "truth.jsonl") as truth_sink:
         stats = simulation.run(gps_sink, truth_sink)
 
-    meta = {"stats": stats.to_dict(), "noise": noise_params.model_dump(), "config": cfg.model_dump(mode="json")}
+    meta = {
+        "stats": stats.to_dict(),
+        "noise": noise_params.model_dump(),
+        "config": cfg.model_dump(mode="json"),
+        "congested_links": congested_links,  # 규칙 이름 → 링크. 막히기 시작한 때의 정확도를 따로 잴 때 쓴다 (aggregator 의 evaluate)
+    }
     with open(out_dir / "run_meta.json", "w", encoding="utf-8") as f:
         json.dump(meta, f, ensure_ascii=False, indent=2)
     print(json.dumps(stats.to_dict(), ensure_ascii=False, indent=2), file=sys.stderr)

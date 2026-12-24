@@ -62,7 +62,7 @@ final class Truth {
 		Truth truth = new Truth(links);
 		JsonLines.forEach(file, row -> truth.tracks.computeIfAbsent(row.get("vehicle_id").asString(), id -> new ArrayList<>())
 				.add(new Position(OffsetDateTime.parse(row.get("ts").asString()).toInstant().toEpochMilli(),
-						row.get("link_id").asString(), row.get("offset_m").asDouble())));
+						row.get("link_id").asString().intern(), row.get("offset_m").asDouble())));
 		for (List<Position> track : truth.tracks.values()) {
 			track.sort(BY_TIME);
 			for (int i = 1; i < track.size(); i++) {

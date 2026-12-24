@@ -51,6 +51,9 @@ start data\output\map.html
 
 공통 옵션: `--config 다른설정.yaml`, `-v`(디버그 로그). 예: `python -m roadstream_sim --config my.yaml run`
 
+[config/sudden.yaml](config/sudden.yaml) 은 간선도로 13곳이 저마다 2분 만에 막히는 1시간이다. 대표속도가 정체를 제때 따라가는지 잴 때
+쓴다([aggregator/README.md](../aggregator/README.md) "정확도 평가").
+
 ### 수집기로 보내기 (2주차)
 
 수집기(`collector/`)가 떠 있어야 한다. API 키는 저장소 루트 `.env` 의 `COLLECTOR_API_KEY` 를 자동으로 읽는다
@@ -98,7 +101,7 @@ gps.jsonl 의 줄 순서가 곧 도착 순서라서, 지연 도착(순서 뒤바
 | `data/network/network_meta.json` | 도로망 통계 (링크 수, 등급별 분포, 제한속도 출처 등) |
 | `data/output/gps.jsonl` | 단말이 보내는 GPS. **줄 순서 = 도착 순서** (지연 도착 때문에 `ts` 가 뒤섞일 수 있음) |
 | `data/output/truth.jsonl` | 같은 차량·시각의 정답 (실제 위치, 링크, 끊김·지연 여부) |
-| `data/output/run_meta.json` | 실행 통계와 사용한 설정 전체 |
+| `data/output/run_meta.json` | 실행 통계, 사용한 설정 전체, 정체 규칙마다 걸린 링크 |
 | `data/output/map.html` | 도로망·정체 구간·표본 차량 궤적 지도 |
 
 `data/` 는 git 에 올리지 않는다 (명령으로 언제든 다시 만들 수 있다).

@@ -11,10 +11,11 @@ enum CongestionLevel {
 	CONGESTED, SLOW, SMOOTH;
 
 	static CongestionLevel of(Link link, double speedKmh) {
-		if (isExpressway(link)) {
-			return of(speedKmh, 30, 50);
-		}
-		return link.highway().equals("trunk_link") ? of(speedKmh, 15, 30) : of(speedKmh, 15, 25);
+		return switch (RoadType.of(link)) {
+			case EXPRESSWAY -> of(speedKmh, 30, 50);
+			case RAMP -> of(speedKmh, 15, 30);
+			case ARTERIAL -> of(speedKmh, 15, 25);
+		};
 	}
 
 	/** 경계는 공지의 표현을 따른다: 정체는 "15km/h 이하", 원활은 "25km/h 이상". */
@@ -23,10 +24,5 @@ enum CongestionLevel {
 			return CONGESTED;
 		}
 		return speedKmh < smoothFrom ? SLOW : SMOOTH;
-	}
-
-	/** 마포구에서 OSM 등급이 trunk 인 도로는 강변북로, 서부간선로, 성산로다. 성산로는 신호가 있는 간선도로라서 뺀다. */
-	private static boolean isExpressway(Link link) {
-		return link.highway().equals("trunk") && !link.name().startsWith("성산로");
 	}
 }

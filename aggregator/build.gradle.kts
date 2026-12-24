@@ -63,6 +63,7 @@ tasks.register<JavaExec>("evaluate") {
 	classpath = evalSources.runtimeClasspath
 	mainClass = "io.roadstream.aggregator.eval.EvaluateMain"
 	args("../simulator/data/network/links.geojson", (findProperty("data") ?: "../simulator/data/output").toString())
-	findProperty("vehicles")?.let { args(it.toString()) } // 일부 차량의 점만 쓴다: -Pvehicles=100
+	// 일부 차량의 점만 쓴다: -Pvehicles=100. 100대씩 10조를 따로 재서 합치려면 -Pgroups=10 을 더한다
+	findProperty("vehicles")?.let { args(it.toString(), (findProperty("groups") ?: 1).toString()) }
 	jvmArgs("-Dstdout.encoding=UTF-8", "-Dfile.encoding=UTF-8")
 }
