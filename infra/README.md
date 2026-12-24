@@ -71,7 +71,7 @@ docker run --rm -v "${PWD}/infra/prometheus:/etc/prometheus:ro" --entrypoint pro
 
 GitHub 에 올릴 때마다 [.github/workflows/ci.yml](../.github/workflows/ci.yml) 이 빈 리눅스 컴퓨터에서 처음부터 확인한다.
 main 에 올릴 때, PR 을 열거나 고칠 때, 매주 월요일 아침에 돌고, 저장소의 Actions 탭에서 손으로 돌릴 수도 있다.
-설계 결정: [0029 자동 검사](../docs/decisions/0029-continuous-integration.md)
+설계 결정: [0029 자동 검사](../docs/decisions/0029-continuous-integration.md), [0030 권한과 남이 만든 코드](../docs/decisions/0030-ci-permissions.md)
 
 | 검사 | 보는 것 | 실패하면 먼저 볼 것 |
 |---|---|---|

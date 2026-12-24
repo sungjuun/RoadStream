@@ -1,0 +1,12 @@
+# 워크플로가 쓰는 action 은 커밋 번호로 고정해 두어 저절로 새것이 되지 않는다. 새 판이 나왔는지 한 달에 한 번 보고, 있으면 PR 하나로 알려 준다.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly
+    commit-message:
+      prefix: "자동 검사:"
+    groups:
+      actions:
+        patterns: ["*"]
