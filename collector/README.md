@@ -131,8 +131,7 @@ src/main/java/io/roadstream/collector/
 이 PC 의 Windows 쪽 Java 는 NIO 루프백 연결이 막혀 있어(보안 프로그램 nProtect 로 추정) `gradlew` 를 직접 실행할 수 없다.
 Docker 는 정상이라 빌드와 테스트는 컨테이너 안에서 했다.
 
-- [x] 컴파일, 테스트 47개 통과. 통합 테스트는 Kafka 이미지를 compose 와 같은 `apache/kafka:4.4.0` 으로 바꿔 돌렸다.
-      기본값인 `apache/kafka-native:4.4.0` 으로는 아직 돌려 보지 않았다
+- [x] 컴파일, 테스트 47개 통과. 통합 테스트는 compose 와 같은 `apache/kafka:4.4.0` 으로 돈다
 - [x] `docker compose ... up -d --build` 로 Kafka 와 수집기가 healthy. Kafka UI 에서 토픽과 메시지가 보임
 - [x] replay 로 보낸 5,000건이 모두 gps.raw.v1 에 저장됨. 키·타임스탬프는 통합 테스트로 확인
 - [x] Kafka 를 멈추면 readiness 와 수집 API 가 503. 멈춘 동안 replay 한 1,000건은 다시 켠 뒤 재전송되어 1,000건 그대로 저장
