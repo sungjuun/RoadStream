@@ -42,6 +42,11 @@ jobs:
         with:
           distribution: temurin
           java-version: "17"
+          # 받은 라이브러리를 저장해 두고 다음 실행이 꺼내 쓴다. 아래 파일이 바뀌면 처음부터 다시 받는다
+          cache: gradle
+          cache-dependency-path: |
+            ${{ matrix.module }}/*.gradle.kts
+            ${{ matrix.module }}/gradle/wrapper/gradle-wrapper.properties
       - run: ./gradlew --no-daemon test
         working-directory: ${{ matrix.module }}
       - name: 실패하면 테스트 보고서 남기기

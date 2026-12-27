@@ -72,6 +72,7 @@ docker run --rm -v "${PWD}/infra/prometheus:/etc/prometheus:ro" --entrypoint pro
 
 GitHub 에 올릴 때마다 [.github/workflows/ci.yml](../.github/workflows/ci.yml) 이 빈 리눅스 컴퓨터에서 처음부터 확인한다.
 main 에 올릴 때, PR 을 열거나 고칠 때, 매주 월요일 아침에 돌고, 저장소의 Actions 탭에서 손으로 돌릴 수도 있다.
+모두 통과하는 데 4분 30초쯤 걸린다([재 본 값](../docs/metrics.md)).
 설계 결정: [0029 자동 검사](../docs/decisions/0029-continuous-integration.md), [0030 권한과 남이 만든 코드](../docs/decisions/0030-ci-permissions.md),
 [0031 전체 흐름](../docs/decisions/0031-end-to-end-check.md)
 
@@ -81,6 +82,11 @@ main 에 올릴 때, PR 을 열거나 고칠 때, 매주 월요일 아침에 돌
 | 시뮬레이터 테스트 | `pytest`. 라이브러리는 `simulator/constraints.txt` 의 버전으로 맞춘다 | 로그 |
 | 설정 검사 | compose 파일(부하 측정용까지), 경보 규칙과 그 시험, 감시 화면 JSON, 워크플로 문법 | 실패한 단계의 이름 |
 | 이미지 빌드와 전체 흐름 | 이미지 다섯 개를 처음부터 만들고(웹의 테스트가 여기서 돈다), 전체를 띄운 뒤 표본 GPS 를 보내 지도 주소에 속도가 나오는지 | 실패한 단계의 이름. 맨 아래에 컨테이너마다 마지막 로그가 있다 |
+
+로그에 `429 Too Many Requests` 가 보이면 코드 탓이 아니다. 라이브러리 저장소(Maven Central)가 요청이 많은 인터넷 주소를 잠깐 막은 것이고,
+빌린 컴퓨터는 그 주소를 다른 사람들과 함께 쓴다. 실행 화면의 Re-run jobs → Re-run failed jobs 로 그 작업만 다시 돌린다.
+이런 일을 줄이려고 Java 테스트는 앞선 실행이 받아 저장해 둔 것(캐시)을 꺼내 쓴다. 캐시가 이상하면 Actions 탭의 Caches 에서 지운다.
+이미지는 늘 새로 받아 처음부터 만든다.
 
 비밀값은 쓰지 않는다. compose 가 요구하는 값은 `.env.example` 의 예시 값으로 채운다. 새 변수를 필수로 더하면 거기에도 적어야 통과한다.
 
