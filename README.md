@@ -1,5 +1,7 @@
 # RoadStream
 
+[![자동 검사](https://github.com/sungjuun/RoadStream/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/sungjuun/RoadStream/actions/workflows/ci.yml)
+
 가상 차량의 GPS를 실시간으로 수집해 도로 링크별 5분 대표속도를 산출하고,
 소통 상황 지도와 교통정보 API로 제공하는 실시간 교통정보 스트림 파이프라인.
 
@@ -27,6 +29,9 @@
 | 장애 | 집계를 강제 종료하고 PostgreSQL 을 멈춰도 빠지거나 두 번 더해진 값이 없다. Redis 가 멈춰도 지도는 마지막 값으로 계속 나온다 |
 | 감시 | 집계가 죽으면 80초 뒤에 경보가 울리고, 되살리면 저절로 풀린다. 정상으로 1시간 돌리는 동안 잘못 울린 경보는 0건이다 |
 
+GitHub 에 올릴 때마다 [자동 검사](infra/README.md#자동-검사)가 빈 리눅스 컴퓨터에서 테스트 278개를 돌리고, 이미지 다섯 개를 처음부터 만들어
+표본 GPS 가 지도 주소까지 흐르는지 본다. 4분 30초쯤 걸리고, 일부러 망가뜨린 여덟 곳을 모두 잡아냈다.
+
 ## 구성
 
 | 폴더 | 내용 | 상태 |
@@ -38,6 +43,7 @@
 | `api/` | 제공 API: 도로 모양, 최신 속도와 소통 등급, 이력 (Java 17, Spring Boot 4.2) | 4주차 완료, 5주차 응답 캐시 |
 | `web/` | 소통 상황 지도 (React, MapLibre) | 4주차 완료 |
 | `infra/` | docker-compose (Kafka KRaft, Kafka UI, PostGIS, Redis, 위의 서비스 모두), 감시와 경보 (Prometheus, Grafana) | 5주차 완료, terraform 예정 |
+| `.github/` | 자동 검사 (GitHub Actions) | 7주차 완료 |
 | `docs/` | API 계약(`api/`), 설계 문서(`design/`), 의사결정 기록(`decisions/`), 측정 결과(`metrics.md`) | |
 
 폴더마다 README 에 실행, 테스트, 시험 방법이 있다.
