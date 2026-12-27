@@ -72,7 +72,7 @@ docker run --rm -v "${PWD}/infra/prometheus:/etc/prometheus:ro" --entrypoint pro
 
 GitHub 에 올릴 때마다 [.github/workflows/ci.yml](../.github/workflows/ci.yml) 이 빈 리눅스 컴퓨터에서 처음부터 확인한다.
 main 에 올릴 때, PR 을 열거나 고칠 때, 매주 월요일 아침에 돌고, 저장소의 Actions 탭에서 손으로 돌릴 수도 있다.
-모두 통과하는 데 4분 30초쯤 걸린다([재 본 값](../docs/metrics.md)).
+모두 통과하는 데 5분쯤 걸린다([재 본 값](../docs/metrics.md)).
 설계 결정: [0029 자동 검사](../docs/decisions/0029-continuous-integration.md), [0030 권한과 남이 만든 코드](../docs/decisions/0030-ci-permissions.md),
 [0031 전체 흐름](../docs/decisions/0031-end-to-end-check.md)
 
