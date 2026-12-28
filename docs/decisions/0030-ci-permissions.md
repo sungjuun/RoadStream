@@ -26,7 +26,7 @@ action 의 판을 어떻게 적을까
 ## 결정
 - `pull_request` 로 돌린다. 비밀값은 하나도 두지 않는다
 - 토큰의 권한은 `contents: read` 하나다. 내가 올린 커밋에서 돌 때도 같다
-- action 은 GitHub 이 직접 만든 네 개(checkout, setup-java, setup-python, upload-artifact)만 쓰고 커밋 번호로 고정한다.
+- action 은 GitHub 이 직접 만든 다섯 개(checkout, setup-java, setup-python, cache, upload-artifact)만 쓰고 커밋 번호로 고정한다.
   사람이 읽을 수 있게 옆에 판 이름을 적는다
 - 새 판은 Dependabot 이 한 달에 한 번 PR 하나로 알려 준다([.github/dependabot.yml](../../.github/dependabot.yml))
 
@@ -36,7 +36,7 @@ action 의 판을 어떻게 적을까
   그 코드를 실행했다. 커밋 번호로 적어 둔 곳은 옛 코드를 그대로 썼다.
 - **비밀값이 필요 없게 만들었다**: compose 가 요구하는 값은 `.env.example` 의 예시 값으로 채운다. 빌린 컴퓨터 안에서만 쓰고 버린다.
   지킬 것이 없으면 새어 나갈 것도 없다.
-- **잠금 파일을 쓰지 않는다**: 네 action 의 `action.yml` 을 보니 모두 다른 action 을 부르지 않는다. 커밋 번호만으로 전부 고정된다.
+- **잠금 파일을 쓰지 않는다**: 다섯 action 의 `action.yml` 을 보니 모두 다른 action 을 부르지 않는다. 커밋 번호만으로 전부 고정된다.
   다른 action 을 부르는 것을 쓰게 되면 다시 본다.
 - **고정하면 낡는다**: 번호는 저절로 바뀌지 않으므로 보안 수정도 저절로 들어오지 않는다. 그래서 새 판을 알려 주는 것까지 한 묶음이다.
   무엇이 바뀌었는지 보고 합친다.

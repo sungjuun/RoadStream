@@ -34,6 +34,8 @@ jobs:
       fail-fast: false # 한 모듈이 실패해도 나머지 결과까지 본다
       matrix:
         module: [collector, matcher, aggregator, api]
+    env:
+      GRADLE_USER_HOME: /tmp/gradle/${{ matrix.module }} # Gradle 이 받은 것을 두는 곳. 이미지 작업이 넷을 나란히 꺼내도록 모듈마다 나눈다
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -42,11 +44,11 @@ jobs:
         with:
           distribution: temurin
           java-version: "17"
-          # 받은 라이브러리를 저장해 두고 다음 실행이 꺼내 쓴다. 아래 파일이 바뀌면 처음부터 다시 받는다
-          cache: gradle
-          cache-dependency-path: |
-            ${{ matrix.module }}/*.gradle.kts
-            ${{ matrix.module }}/gradle/wrapper/gradle-wrapper.properties
+      # 받은 라이브러리를 저장해 두고 다음 실행이 꺼내 쓴다. 이미지 작업도 이것을 쓴다. 빌드 파일이 바뀌면 이름이 달라져 처음부터 다시 받는다
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: /tmp/gradle/${{ matrix.module }}/caches
+          key: gradle-${{ matrix.module }}-${{ hashFiles(format('{0}/*.gradle.kts', matrix.module), format('{0}/gradle/wrapper/gradle-wrapper.properties', matrix.module)) }}
       - run: ./gradlew --no-daemon test
         working-directory: ${{ matrix.module }}
       - name: 실패하면 테스트 보고서 남기기
@@ -98,7 +100,7 @@ jobs:
       - name: 워크플로 문법
         run: docker run --rm --network none -v "$PWD:/repo:ro" -w /repo rhysd/actionlint:1.7.12@sha256:b1934ee5f1c509618f2508e6eb47ee0d3520686341fec936f3b79331f9315667
 
-  # 캐시를 쓰지 않는다. 이미지가 처음부터 만들어지는지가 보려는 것이다. 웹 이미지는 만드는 도중에 웹의 테스트도 돌린다
+  # 이미지는 앞서 만든 층을 쓰지 않고 처음부터 만든다. 라이브러리만 Java 테스트가 저장해 둔 것을 쓴다. 웹 이미지는 만드는 도중에 웹의 테스트도 돌린다
   stack:
     name: 이미지 빌드와 전체 흐름
     runs-on: ubuntu-26.04
@@ -107,8 +109,34 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: 이미지 다섯 개를 처음부터 만들기
-        run: docker compose build
+      - name: 저장해 둔 라이브러리 꺼내기 (collector)
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: /tmp/gradle/collector/caches
+          key: gradle-collector-${{ hashFiles('collector/*.gradle.kts', 'collector/gradle/wrapper/gradle-wrapper.properties') }}
+      - name: 저장해 둔 라이브러리 꺼내기 (matcher)
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: /tmp/gradle/matcher/caches
+          key: gradle-matcher-${{ hashFiles('matcher/*.gradle.kts', 'matcher/gradle/wrapper/gradle-wrapper.properties') }}
+      - name: 저장해 둔 라이브러리 꺼내기 (aggregator)
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: /tmp/gradle/aggregator/caches
+          key: gradle-aggregator-${{ hashFiles('aggregator/*.gradle.kts', 'aggregator/gradle/wrapper/gradle-wrapper.properties') }}
+      - name: 저장해 둔 라이브러리 꺼내기 (api)
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: /tmp/gradle/api/caches
+          key: gradle-api-${{ hashFiles('api/*.gradle.kts', 'api/gradle/wrapper/gradle-wrapper.properties') }}
+      - name: 이미지 다섯 개 만들기
+        env:
+          # 매주 한 번과 손으로 돌릴 때는 라이브러리까지 새로 받는다. 저장소를 처음 받은 사람이 겪는 그대로다
+          COMPOSE_FILE: ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && 'infra/docker-compose.yml' || 'infra/docker-compose.yml:infra/ci/compose.yml' }}
+        run: |
+          mkdir -p /tmp/gradle/{collector,matcher,aggregator,api}/caches/modules-2 # 저장해 둔 것이 없으면 빈 폴더. 이미지가 새로 받는다
+          rm -f /tmp/gradle/*/caches/modules-2/{*.lock,gc.properties} # Gradle 이 옮기지 말라고 한 파일
+          docker compose build
       - name: 표본 도로망 놓기
         run: |
           mkdir -p simulator/data/network

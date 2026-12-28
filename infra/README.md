@@ -74,7 +74,7 @@ GitHub 에 올릴 때마다 [.github/workflows/ci.yml](../.github/workflows/ci.y
 main 에 올릴 때, PR 을 열거나 고칠 때, 매주 월요일 아침에 돌고, 저장소의 Actions 탭에서 손으로 돌릴 수도 있다.
 모두 통과하는 데 5분쯤 걸린다([재 본 값](../docs/metrics.md)).
 설계 결정: [0029 자동 검사](../docs/decisions/0029-continuous-integration.md), [0030 권한과 남이 만든 코드](../docs/decisions/0030-ci-permissions.md),
-[0031 전체 흐름](../docs/decisions/0031-end-to-end-check.md)
+[0031 전체 흐름](../docs/decisions/0031-end-to-end-check.md), [0032 이미지와 저장해 둔 라이브러리](../docs/decisions/0032-saved-libraries-in-images.md)
 
 | 검사 | 보는 것 | 실패하면 먼저 볼 것 |
 |---|---|---|
@@ -85,8 +85,8 @@ main 에 올릴 때, PR 을 열거나 고칠 때, 매주 월요일 아침에 돌
 
 로그에 `429 Too Many Requests` 가 보이면 코드 탓이 아니다. 라이브러리 저장소(Maven Central)가 요청이 많은 인터넷 주소를 잠깐 막은 것이고,
 빌린 컴퓨터는 그 주소를 다른 사람들과 함께 쓴다. 실행 화면의 Re-run jobs → Re-run failed jobs 로 그 작업만 다시 돌린다.
-이런 일을 줄이려고 Java 테스트는 앞선 실행이 받아 저장해 둔 것(캐시)을 꺼내 쓴다. 캐시가 이상하면 Actions 탭의 Caches 에서 지운다.
-이미지는 늘 새로 받아 처음부터 만든다.
+이런 일을 줄이려고 Java 테스트와 이미지 만들기는 앞선 실행이 받아 저장해 둔 것(캐시)을 꺼내 쓴다. 캐시가 이상하면 Actions 탭의 Caches 에서
+지운다. 매주 월요일의 실행과 손으로 돌리는 실행은 이미지가 라이브러리까지 새로 받는다. Dockerfile 을 고쳤으면 손으로 한 번 돌려 본다.
 
 비밀값은 쓰지 않는다. compose 가 요구하는 값은 `.env.example` 의 예시 값으로 채운다. 새 변수를 필수로 더하면 거기에도 적어야 통과한다.
 
