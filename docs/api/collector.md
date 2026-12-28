@@ -18,8 +18,8 @@
 | `ts` | 문자열 | ISO 8601, 시간대 필수 (`+09:00` 또는 `Z`) | `INVALID_TIMESTAMP` |
 | | | 수신 시각 + 60초 이하 | `FUTURE_TIMESTAMP` |
 | | | 수신 시각 - 1시간 이상 | `TOO_OLD` |
-| `lat` | 숫자 | -90~90, 서비스 영역 37.40~37.75 | `LAT_OUT_OF_RANGE`, `OUT_OF_AREA` |
-| `lon` | 숫자 | -180~180, 서비스 영역 126.70~127.30 | `LON_OUT_OF_RANGE`, `OUT_OF_AREA` |
+| `lat` | 숫자 | -90\~90, 서비스 영역 37.40\~37.75 | `LAT_OUT_OF_RANGE`, `OUT_OF_AREA` |
+| `lon` | 숫자 | -180\~180, 서비스 영역 126.70\~127.30 | `LON_OUT_OF_RANGE`, `OUT_OF_AREA` |
 | `speed_kmh` | 숫자 | 0~250 | `SPEED_OUT_OF_RANGE` |
 | `heading_deg` | 숫자 | 0~360 (360 은 0 으로 저장) | `HEADING_OUT_OF_RANGE` |
 
