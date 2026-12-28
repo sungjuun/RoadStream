@@ -7,12 +7,15 @@ FROM scratch AS saved-libs
 FROM eclipse-temurin:17-jdk-noble AS build
 WORKDIR /src
 COPY --from=saved-libs / /root/.gradle/caches/modules-2/
-# 빌드 설정만 먼저 복사해 의존성을 받는다. 소스만 바뀌면 이 층은 캐시를 재사용한다.
+# 소스를 넣기 전에 빈 프로그램으로 똑같이 한 번 만들어, 만드는 데 드는 라이브러리를 모두 받아 둔다.
+# 소스만 바뀌면 이 층은 캐시를 재사용한다. gradlew dependencies 로는 안 된다. 라이브러리의 목록만 받고 파일은 받지 않는다.
 COPY gradlew settings.gradle.kts build.gradle.kts ./
 COPY gradle gradle
-RUN chmod +x gradlew && ./gradlew --no-daemon -q dependencies > /dev/null
+RUN mkdir -p src/main/java && echo 'class Empty { public static void main(String[] args) {} }' > src/main/java/Empty.java \
+    && chmod +x gradlew && ./gradlew --no-daemon -q bootJar && rm -rf src build
 COPY src src
-RUN ./gradlew --no-daemon -q bootJar -x test && cp build/libs/aggregator-*.jar app.jar
+# 인터넷을 끊고 만든다. 위에서 받아 두지 않은 것이 있으면 조용히 다시 받지 않고 여기서 실패한다.
+RUN --network=none ./gradlew --no-daemon --offline -q bootJar && cp build/libs/aggregator-*.jar app.jar
 
 # ---- 실행 단계: JRE 만 담은 작은 이미지 ----
 FROM eclipse-temurin:17-jre-noble
