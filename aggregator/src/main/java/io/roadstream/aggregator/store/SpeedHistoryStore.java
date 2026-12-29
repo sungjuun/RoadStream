@@ -3,12 +3,13 @@ package io.roadstream.aggregator.store;
 import java.sql.Timestamp;
 import java.util.List;
 
+import org.springframework.dao.DataAccessException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Component;
 
 import io.roadstream.aggregator.stream.LinkSpeed;
 
-/** 대표속도 이력 (PostgreSQL 의 link_speed_5m 표). */
+/** 대표속도 이력 (PostgreSQL 의 link_speed_5m 표). 달마다 나뉜 표를 챙기는 일은 {@link HistoryMonths} 가 한다. */
 @Component
 public class SpeedHistoryStore {
 
@@ -27,14 +28,22 @@ public class SpeedHistoryStore {
 			""";
 
 	private final JdbcTemplate jdbc;
+	private final HistoryMonths months;
 
-	SpeedHistoryStore(JdbcTemplate jdbc) {
+	SpeedHistoryStore(JdbcTemplate jdbc, HistoryMonths months) {
 		this.jdbc = jdbc;
+		this.months = months;
 	}
 
 	public void write(List<LinkSpeed> speeds) {
-		jdbc.batchUpdate(UPSERT, speeds.stream().map(speed -> new Object[] {
-				speed.linkId(), new Timestamp(speed.windowStartMs()), speed.speedKmh(), speed.vehicleCount(), speed.pointCount()
-		}).toList());
+		List<LinkSpeed> writable = months.writable(speeds);
+		try {
+			jdbc.batchUpdate(UPSERT, writable.stream().map(speed -> new Object[] {
+					speed.linkId(), new Timestamp(speed.windowStartMs()), speed.speedKmh(), speed.vehicleCount(), speed.pointCount()
+			}).toList());
+		} catch (DataAccessException e) {
+			months.forget();
+			throw e;
+		}
 	}
 }

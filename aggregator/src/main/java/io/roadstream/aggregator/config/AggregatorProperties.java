@@ -12,6 +12,7 @@ import org.springframework.boot.context.properties.bind.DefaultValue;
  * @param publishDelay    구간이 끝나고 이만큼 더 기다렸다가 공개한다 (실제 시계 기준)
  * @param correctionLimit 구간이 끝난 뒤 이만큼까지는 늦은 점을 받아 값을 고친다
  * @param probeShare      도로 위의 차 가운데 GPS 를 보내는 차의 비율 (0 초과 1 이하). 1보다 작으면 점이 적은 구간의 값을 앞 구간에서 빌려 낸다
+ * @param historyMonths   이력을 이번 달까지 쳐서 몇 달 보관할지. 지난 달은 통째로 지운다
  * @param topics          Kafka 토픽 설정
  */
 @ConfigurationProperties("roadstream.aggregator")
@@ -19,7 +20,14 @@ public record AggregatorProperties(
 		@DefaultValue("60s") Duration publishDelay,
 		@DefaultValue("1h") Duration correctionLimit,
 		@DefaultValue("1") double probeShare,
+		@DefaultValue("13") int historyMonths,
 		@DefaultValue Topics topics) {
+
+	public AggregatorProperties {
+		if (historyMonths < 1) {
+			throw new IllegalArgumentException("history-months 는 1 이상이어야 한다: " + historyMonths);
+		}
+	}
 
 	public record Topics(
 			@DefaultValue("gps.matched.v1") String matched,

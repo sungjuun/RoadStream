@@ -81,6 +81,8 @@ roadstream:
     # 도로 위의 차 가운데 GPS 를 보내는 차의 비율. 시뮬레이터는 모든 차가 보내므로 1이다.
     # 1보다 작으면, 점이 적은 구간은 신호에 서 있던 시간을 앞 30분에서 빌려 값을 낸다 (docs/decisions/0026, 0027)
     probe-share: ${PROBE_SHARE:1.0}
+    # 이력을 이번 달까지 쳐서 몇 달 보관할지. 13이면 작년 같은 달과 견줄 수 있다. 지난 달은 저절로 지워지므로 줄일 때 조심한다 (ADR 0034)
+    history-months: 13
     topics:
       matched: gps.matched.v1
       speed: link.speed.5m.v1
