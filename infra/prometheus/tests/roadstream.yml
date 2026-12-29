@@ -263,3 +263,36 @@ tests:
             exp_annotations:
               summary: 보존 기간이 지난 이력 1달 치를 지우지 못하고 있다
               description: 이력 표를 오래 붙잡고 있는 접속이 있는지 본다. 급하지 않지만 디스크가 계속 찬다.
+
+  # ── API 접근 제한 ───────────────────────────────────────────────────────────────────────────
+  - name: 한두 주소가 막히는 것에는 울리지 않고, 셋이 넘게 함께 막히면 울린다
+    interval: 15s
+    input_series:
+      - series: roadstream_api_limited_addresses{job="api"}
+        values: 2x20 4x20 0x20 # 315초부터 넷
+    alert_rule_test:
+      - {eval_time: 360s, alertname: 여러 주소가 막힘, exp_alerts: []}
+      - eval_time: 375s
+        alertname: 여러 주소가 막힘
+        exp_alerts:
+          - exp_labels: {kind: 증상, job: api}
+            exp_annotations:
+              summary: 접속 주소 4곳이 한도를 넘어 막히고 있다
+              description: 이용자가 늘었으면 한도(roadstream.api.access.anonymous)를 올린다. 갑자기 몰렸으면 nginx 로그(docker logs roadstream-web)에서 어디서 오는지 본다.
+      - {eval_time: 645s, alertname: 여러 주소가 막힘, exp_alerts: []}
+
+  - name: 키 목록을 읽지 못한 채 1분이 넘으면 울리고, 다시 읽으면 풀린다
+    interval: 15s
+    input_series:
+      - series: roadstream_api_keys_loaded_seconds{job="api"}
+        values: 0+15x20 300x19 600+15x20 # 300초 뒤로 멈췄다가 600초에 다시 읽는다
+    alert_rule_test:
+      - {eval_time: 420s, alertname: 키 목록이 오래됨, exp_alerts: []}
+      - eval_time: 435s
+        alertname: 키 목록이 오래됨
+        exp_alerts:
+          - exp_labels: {kind: 원인, job: api}
+            exp_annotations:
+              summary: API 키 목록을 135초 동안 새로 읽지 못했다
+              description: 그 사이에 없앤 키가 아직 통한다. PostgreSQL 이 떠 있는지, docker logs roadstream-api 에 이유가 있는지 본다. 급히 막아야 하면 api 를 멈춘다.
+      - {eval_time: 615s, alertname: 키 목록이 오래됨, exp_alerts: []}
