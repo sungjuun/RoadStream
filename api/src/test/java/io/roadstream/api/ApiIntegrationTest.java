@@ -150,6 +150,7 @@ class ApiIntegrationTest {
 
 	@Test
 	void historyCoversFromInclusiveToExclusive() throws Exception {
+		jdbc.queryForList("SELECT ensure_link_speed_month('2026-12-23T00:00:00Z')"); // 운영에서는 집계가 달마다 만든다
 		for (String start : List.of("2026-12-22T23:55:00Z", "2026-12-23T00:00:00Z", "2026-12-23T00:10:00Z", "2026-12-23T00:15:00Z")) {
 			jdbc.update("INSERT INTO link_speed_5m VALUES ('ARTERIAL', ?::timestamptz, 12.3, 2, 30)", start);
 		}
