@@ -1,16 +1,16 @@
 import type { LatestSpeeds, Level } from './api.ts';
 import { FAINT_OPACITY, LEVELS, NO_INFO, type LineLook } from './levels.ts';
-import { clock, noticeFor } from './notice.ts';
+import { clock, noticeFor, type Failure } from './notice.ts';
 
 interface Props {
   linkCount: number;
   speeds: LatestSpeeds | undefined;
-  failed: boolean;
+  failure: Failure | undefined;
 }
 
 /** 지도의 기준 시각과 범례. */
-export function Panel({ linkCount, speeds, failed }: Props) {
-  const notice = noticeFor(speeds, failed, Date.now());
+export function Panel({ linkCount, speeds, failure }: Props) {
+  const notice = noticeFor(speeds, failure, Date.now());
   const count = (level: Level) => speeds?.links.filter((link) => link.level === level).length ?? 0;
   return (
     <aside className="panel">

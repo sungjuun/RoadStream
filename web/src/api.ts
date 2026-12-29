@@ -26,8 +26,14 @@ export interface LatestSpeeds {
   links: LinkSpeed[];
 }
 
+/** 서버는 살아 있지만 너무 자주 불러 막혔다. */
+export class TooManyRequests extends Error {}
+
 async function get<T>(path: string): Promise<T> {
   const response = await fetch(path, { signal: AbortSignal.timeout(10_000) });
+  if (response.status === 429) {
+    throw new TooManyRequests(path);
+  }
   if (!response.ok) {
     throw new Error(`${path} 응답 ${response.status}`);
   }
