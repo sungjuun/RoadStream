@@ -1,9 +1,21 @@
 # 제공 API (api) v1
 
-설계 근거: [ADR 0022](../decisions/0022-traffic-api.md), [0025](../decisions/0025-response-cache.md), 값의 뜻: [0018](../decisions/0018-representative-speed.md), [0019](../decisions/0019-when-to-publish.md), [0027](../decisions/0027-probe-share.md).
+설계 근거: [ADR 0022](../decisions/0022-traffic-api.md), [0025](../decisions/0025-response-cache.md), [0035](../decisions/0035-api-access.md), 값의 뜻: [0018](../decisions/0018-representative-speed.md), [0019](../decisions/0019-when-to-publish.md), [0027](../decisions/0027-probe-share.md).
 실행 중에는 Swagger UI(`http://localhost:8084/swagger-ui.html`)에서도 볼 수 있다.
 
 모든 시각은 ISO 8601 이고 응답은 한국 시간(`+09:00`)이다. 속도는 km/h, 거리는 m 다.
+
+## 키와 한도
+
+발급받은 키를 `X-Api-Key` 헤더에 넣는다. 발급 방법은 [api/README.md](../../api/README.md) 의 "API 키"에 있다.
+
+| | 키 없이 | 키로 |
+|---|---|---|
+| `/api/v1/links`, `/api/v1/speeds/latest` | 됨 | 됨 |
+| `/api/v1/links/{link_id}/speeds` | 401 | 됨 |
+| 한도 | 접속 주소마다 초당 5번, 몰아서 50번 | 키마다 초당 50번, 몰아서 100번 |
+
+한도를 넘으면 429 를 준다. `Retry-After`(초)만큼 기다렸다가 다시 요청한다.
 
 ## GET /api/v1/links
 
@@ -48,12 +60,12 @@
 
 ## GET /api/v1/links/{link_id}/speeds?from=&to=
 
-링크 하나의 이력. 시작 시각이 `from` 이상 `to` 미만인 구간을 시각 순서로 준다. 한 번에 최대 24시간.
+링크 하나의 이력. 시작 시각이 `from` 이상 `to` 미만인 구간을 시각 순서로 준다. 한 번에 최대 24시간. 키가 있어야 한다.
 이력은 이번 달까지 쳐서 13개월 보관한다. 그보다 오래된 기간을 물으면 빈 목록을 준다.
 `from`, `to` 에는 시간대가 있어야 한다(`+09:00` 또는 `Z`).
 
 ```bash
-curl "http://localhost:8084/api/v1/links/355129296-2374750053-0/speeds?from=2026-12-23T09:00:00%2B09:00&to=2026-12-23T10:00:00%2B09:00"
+curl -H "X-Api-Key: rs_..." "http://localhost:8085/api/v1/links/355129296-2374750053-0/speeds?from=2026-12-23T09:00:00%2B09:00&to=2026-12-23T10:00:00%2B09:00"
 ```
 
 ```json
@@ -70,10 +82,14 @@ curl "http://localhost:8084/api/v1/links/355129296-2374750053-0/speeds?from=2026
 | 상태 | `error` | 뜻 |
 |---|---|---|
 | 400 | `INVALID_PERIOD` | `from`, `to` 가 없거나, 시간대가 없거나, 순서가 뒤바뀌었거나, 24시간을 넘는다 |
+| 401 | `UNAUTHORIZED` | 키가 있어야 하는 주소인데 없거나, 키가 틀렸거나, 없앤 키다 |
 | 404 | `LINK_NOT_FOUND` | 지금 도로망에 없는 링크 |
+| 429 | `TOO_MANY_REQUESTS` | 한도를 넘었다. `Retry-After`(초)만큼 기다렸다가 다시 요청한다 |
 | 503 | `STORE_UNAVAILABLE` | 저장소에서 읽지 못했다. `Retry-After`(초)만큼 기다렸다가 다시 요청한다. 최신 속도는 API 를 막 띄워 아직 한 번도 읽지 못했을 때만 그렇다 |
 
 ## 운영 엔드포인트
+
+8084 포트에서만 보인다. 지도 주소(8085)로는 나가지 않는다.
 
 | 경로 | 내용 |
 |---|---|

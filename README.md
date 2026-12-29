@@ -29,7 +29,7 @@
 | 장애 | 집계를 강제 종료하고 PostgreSQL 을 멈춰도 빠지거나 두 번 더해진 값이 없다. Redis 가 멈춰도 지도는 마지막 값으로 계속 나온다 |
 | 감시 | 집계가 죽으면 80초 뒤에 경보가 울리고, 되살리면 저절로 풀린다. 정상으로 1시간 돌리는 동안 잘못 울린 경보는 0건이다 |
 
-GitHub 에 올릴 때마다 [자동 검사](infra/README.md#자동-검사)가 빈 리눅스 컴퓨터에서 테스트 288개를 돌리고, 이미지 다섯 개를 처음부터 만들어
+GitHub 에 올릴 때마다 [자동 검사](infra/README.md#자동-검사)가 빈 리눅스 컴퓨터에서 테스트 324개를 돌리고, 이미지 다섯 개를 처음부터 만들어
 표본 GPS 가 지도 주소까지 흐르는지 본다. 5분쯤 걸리고, 일부러 망가뜨린 여덟 곳을 모두 잡아냈다.
 
 ## 구성
@@ -40,7 +40,7 @@ GitHub 에 올릴 때마다 [자동 검사](infra/README.md#자동-검사)가 �
 | `collector/` | 수집기: HTTP 배치 수신 → 검증 → Kafka (Java 17, Spring Boot 4.2) | 2주차 완료 |
 | `matcher/` | 맵매칭: GPS 점 → 달린 링크와 위치 (Java 17, Kafka Streams) | 3주차 완료 |
 | `aggregator/` | 5분 속도 집계 → Redis, PostgreSQL (Java 17, Kafka Streams) | 4주차 완료, 6주차 표본이 적은 링크, 8주차 이력 보존 |
-| `api/` | 제공 API: 도로 모양, 최신 속도와 소통 등급, 이력 (Java 17, Spring Boot 4.2) | 4주차 완료, 5주차 응답 캐시 |
+| `api/` | 제공 API: 도로 모양, 최신 속도와 소통 등급, 이력 (Java 17, Spring Boot 4.2) | 4주차 완료, 5주차 응답 캐시, 8주차 접근 제한 |
 | `web/` | 소통 상황 지도 (React, MapLibre) | 4주차 완료 |
 | `infra/` | docker-compose (Kafka KRaft, Kafka UI, PostGIS, Redis, 위의 서비스 모두), 감시와 경보 (Prometheus, Grafana) | 5주차 완료, terraform 예정 |
 | `.github/` | 자동 검사 (GitHub Actions) | 7주차 완료 |
