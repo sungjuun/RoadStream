@@ -66,6 +66,7 @@ class TestInfrastructure {
 				.withExposedPorts(5432)
 				.withCopyFileToContainer(MountableFile.forHostPath("../infra/db/road_link.sql"), INIT + "20-road-link.sql")
 				.withCopyFileToContainer(MountableFile.forHostPath("../infra/db/link_speed.sql"), INIT + "21-link-speed.sql")
+				.withCopyFileToContainer(MountableFile.forHostPath("../infra/db/api_key.sql"), INIT + "22-api-key.sql")
 				.withCopyFileToContainer(MountableFile.forClasspathResource("test-links.sql"), INIT + "30-test-links.sql")
 				// 처음 뜰 때는 초기화용 서버가 한 번 떴다 내려가므로 두 번째 메시지까지 기다린다
 				.waitingFor(Wait.forLogMessage(".*database system is ready to accept connections.*\\n", 2));

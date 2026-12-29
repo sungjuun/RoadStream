@@ -125,7 +125,7 @@ services:
       timeout: 5s
       retries: 12
 
-  # 표 만들기와 도로망 적재. 한 번 실행하고 끝난다(Exited (0) 이 정상).
+  # 표 만들기(API 키 표까지)와 도로망 적재. 한 번 실행하고 끝난다(Exited (0) 이 정상).
   # links.geojson 을 다시 만들었으면 up 을 한 번 더 실행하면 다시 적재된다.
   network-loader:
     image: postgis/postgis:16-3.5
@@ -134,7 +134,7 @@ services:
     command:
       - |
         test -s "$$NETWORK_FILE" || { echo "links.geojson 이 없다. simulator/README.md 의 도로망 준비(build-network)를 먼저 실행한다"; exit 1; }
-        exec psql -v ON_ERROR_STOP=1 -f /sql/road_link.sql -f /sql/load_road_link.sql -f /sql/link_speed.sql
+        exec psql -v ON_ERROR_STOP=1 -f /sql/road_link.sql -f /sql/load_road_link.sql -f /sql/link_speed.sql -f /sql/api_key.sql
     environment:
       PGHOST: postgres
       PGDATABASE: roadstream

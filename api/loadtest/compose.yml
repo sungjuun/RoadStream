@@ -14,6 +14,10 @@ services:
 
   api:
     cpuset: "0,2"
+    environment:
+      # 한 주소에서 다 보내므로 한도를 사실상 없앤다. 세는 일은 그대로 한다. 막힐 때를 재려면 작게 준다
+      ROADSTREAM_API_ACCESS_ANONYMOUS_PERSECOND: ${LIMIT:-1000000}
+      ROADSTREAM_API_ACCESS_ANONYMOUS_BURST: ${LIMIT:-1000000}
 
   # 수집부터 집계까지 띄우지 않고도 잴 수 있게, 집계가 저장하는 모양 그대로의 값을 넣는다
   seed:

@@ -2,6 +2,7 @@
 
 저장소에 있는 표본 GPS(20대가 10분 달린 것)의 시각만 지금 근처로 옮겨 수집기에 보내고,
 지도 주소(nginx)로 링크별 속도가 나올 때까지 기다린다. 최신 값(Redis)과 이력(PostgreSQL)을 모두 본다.
+이력은 키가 있어야 하므로 시험용 키를 발급해 쓰고, 끝나면 없앤다. 너무 자주 부르면 막히는지도 본다.
 하나라도 어긋나면 이유를 적고 1 로 끝난다.
 
 사용: python infra/ci/flow_check.py [속도를 기다릴 초]
@@ -9,6 +10,7 @@
 import gzip
 import json
 import os
+import subprocess
 import sys
 import time
 import urllib.error
@@ -59,6 +61,20 @@ def api_key():
     raise SystemExit(f"{path} 에 COLLECTOR_API_KEY 가 없다")
 
 
+def key_sql(function):
+    """API 키를 발급하거나 없앤다. 사람이 하는 것과 같은 명령이다."""
+    command = ["docker", "exec", "roadstream-postgres", "psql", "-U", "roadstream", "-v", "ON_ERROR_STOP=1", "-qAtc", f"SELECT {function}('flow-check')"]
+    return subprocess.run(command, check=True, capture_output=True, text=True).stdout.strip()
+
+
+def status_of(url, headers=None):
+    try:
+        call(url, headers=headers)
+        return 200
+    except urllib.error.HTTPError as error:
+        return error.code
+
+
 def sample_points():
     """표본의 5분 구간 두 개가 지금보다 5분 넘게 앞에서 끝나도록 옮긴다. 점 사이의 간격과 도착 순서는 그대로다."""
     with gzip.open(SAMPLE / "gps.jsonl.gz", "rt", encoding="utf-8") as lines:
@@ -94,8 +110,17 @@ def main():
 
     period = urllib.parse.urlencode({"from": start.isoformat(), "to": (start + timedelta(minutes=10)).isoformat()})
     one = f"{MAP}/api/v1/links/{urllib.parse.quote(found[0]['link_id'])}/speeds?{period}"
-    rows, detail = until(30, lambda: call(one)["speeds"])
+    check(status_of(one) == 401, "키 없이 부른 이력은 거절")
+    key_sql("revoke_api_key")  # 앞 실행이 도중에 끊겨 남은 것
+    key = {"X-Api-Key": key_sql("issue_api_key")}
+    try:
+        rows, detail = until(30, lambda: call(one, headers=key)["speeds"])
+    finally:
+        key_sql("revoke_api_key")
     check(rows, f"그 가운데 한 링크의 이력 {len(rows)}구간" if rows else f"이력이 비어 있다. 마지막 응답: {detail}")
+
+    blocked, detail = until(15, lambda: status_of(one, key) == 401)
+    check(blocked, f"없앤 키는 {detail:.0f}초 만에 막힘" if blocked else "없앤 키가 15초가 지나도 통한다")
 
     def all_up():
         targets = call(f"{PROMETHEUS}/api/v1/targets")["data"]["activeTargets"]
@@ -103,6 +128,10 @@ def main():
     targets, detail = until(60, all_up)
     check(targets, f"Prometheus 가 지표를 모으는 곳 {len(targets)}개가 모두 up" if targets
           else f"Prometheus 가 지표를 모으지 못하는 곳이 있다. 마지막 응답: {detail}")
+
+    # 부를 때마다 다른 주소인 척한다. nginx 가 그 말을 믿으면 하나도 막히지 않는다
+    codes = [status_of(f"{MAP}/api/v1/speeds/latest", {"X-Forwarded-For": f"203.0.113.{i}"}) for i in range(150)]
+    check(429 in codes, f"주소를 속이며 이어서 부른 150번 가운데 {codes.count(429)}번 막힘")
 
 
 if __name__ == "__main__":

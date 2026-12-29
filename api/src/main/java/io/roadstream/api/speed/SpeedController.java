@@ -25,6 +25,7 @@ import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.media.Content;
 import io.swagger.v3.oas.annotations.media.Schema;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
+import io.swagger.v3.oas.annotations.security.SecurityRequirement;
 import io.swagger.v3.oas.annotations.tags.Tag;
 
 @RestController
@@ -69,6 +70,8 @@ class SpeedController {
 	@Operation(summary = "링크 하나의 속도 이력", description = "시작 시각이 from 이상 to 미만인 5분 구간. 한 번에 최대 24시간.")
 	@ApiResponse(responseCode = "200", description = "값이 있는 구간을 시각 순서로")
 	@ApiResponse(responseCode = "400", description = "기간이 잘못됨")
+	@ApiResponse(responseCode = "401", description = "X-Api-Key 가 없거나 틀림")
+	@SecurityRequirement(name = "ApiKey")
 	@ApiResponse(responseCode = "404", description = "도로망에 없는 링크")
 	@ApiResponse(responseCode = "503", description = "PostgreSQL 에서 읽지 못함. Retry-After 후 재시도")
 	SpeedHistory history(@PathVariable("link_id") String linkId,

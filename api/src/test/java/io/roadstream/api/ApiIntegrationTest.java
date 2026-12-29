@@ -1,6 +1,7 @@
 package io.roadstream.api;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.awaitility.Awaitility.await;
 
 import java.io.ByteArrayInputStream;
@@ -11,7 +12,10 @@ import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.CompletableFuture;
+import java.util.stream.IntStream;
 import java.util.stream.StreamSupport;
 import java.util.zip.GZIPInputStream;
 
@@ -24,6 +28,7 @@ import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.context.annotation.Import;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.testcontainers.containers.GenericContainer;
@@ -36,7 +41,8 @@ import tools.jackson.databind.json.JsonMapper;
 
 /** 진짜 Redis 와 PostgreSQL 을 띄워 HTTP 응답까지 확인한다. Docker 가 필요하다. */
 @Import(TestInfrastructure.class)
-@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT, properties = "roadstream.api.refresh-interval=50ms")
+@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT, properties = {
+		"roadstream.api.refresh-interval=50ms", "roadstream.api.access.key-refresh-interval=50ms" })
 class ApiIntegrationTest {
 
 	static final String LATEST = "/api/v1/speeds/latest";
@@ -65,8 +71,13 @@ class ApiIntegrationTest {
 	@Value("${local.server.port}")
 	int port;
 
+	private static String key; // 테스트가 주소마다의 한도에 걸리지 않게 키로 부른다
+
 	@BeforeEach
 	void clear() {
+		if (key == null) {
+			key = issue("test");
+		}
 		redis.delete(redis.keys("*"));
 		jdbc.update("DELETE FROM link_speed_5m");
 		moveClockTo("2030-01-01T00:00:00Z"); // 앞 테스트에서 만들어 둔 응답이 아주 오래된 값이 되어 비워진다
@@ -209,6 +220,112 @@ class ApiIntegrationTest {
 		assertThat(send(history).statusCode()).isEqualTo(200);
 	}
 
+	@Test
+	void anonymousMayReadTheMapButNotHistory() throws Exception {
+		String history = HISTORY + "?from=2026-12-23T00:00:00Z&to=2026-12-23T01:00:00Z";
+		for (String open : List.of(LATEST, "/api/v1/links")) {
+			assertThat(sendAs(null, "203.0.113.1", open).statusCode()).as(open).isEqualTo(200);
+		}
+		// 글자를 바꿔 쓴 주소도, 아직 없는 주소도 키가 있어야 한다
+		for (String closed : List.of(history, history.replace("/api", "/%61pi"), history.replace("/speeds", ";a=b/speeds"),
+				history.replace("speeds?", "%73peeds?"), "/api/v1/nothing", LATEST + "/", "/api//v1/speeds/latest")) {
+			HttpResponse<byte[]> response = sendAs(null, "203.0.113.1", closed);
+			assertThat(response.statusCode()).as(closed).isEqualTo(401);
+			assertThat(new String(response.body())).startsWith("{\"error\":\"UNAUTHORIZED\"");
+		}
+		assertThat(sendAs(null, "203.0.113.1", "/actuator/health/readiness").statusCode()).isEqualTo(200);
+		assertThat(send(history).statusCode()).isEqualTo(200);
+		assertThat(accessCount("anonymous", "no_key")).isGreaterThanOrEqualTo(7);
+	}
+
+	@Test
+	void revokedKeyStopsWorking() throws Exception {
+		String mine = issue("revoked");
+		assertThat(mine).matches("rs_[0-9a-f]{32}");
+		assertThat(jdbc.queryForObject("SELECT count(*) FROM api_key WHERE key_sha256 LIKE '%' || ? || '%'", Integer.class, mine.substring(3)))
+				.as("키 원문은 저장하지 않는다").isZero();
+		assertThat(sendAs(mine, "203.0.113.2", LATEST).statusCode()).isEqualTo(200);
+
+		assertThat(jdbc.queryForObject("SELECT revoke_api_key('revoked')", Boolean.class)).isTrue();
+		await().atMost(Duration.ofSeconds(5)).until(() -> sendAs(mine, "203.0.113.2", LATEST).statusCode() == 401);
+		assertThat(sendAs("rs_wrong", "203.0.113.2", LATEST).statusCode()).as("틀린 키는 열린 주소에서도 알려 준다").isEqualTo(401);
+		assertThat(accessCount("anonymous", "wrong_key")).isGreaterThanOrEqualTo(2);
+	}
+
+	@ParameterizedTest
+	@ValueSource(strings = { "anonymous", "", "Upper", "a b", "test" }) // 마지막은 이미 있는 이름
+	void keyNameMustBeSafeForMetricsAndNew(String name) {
+		assertThatThrownBy(() -> jdbc.queryForObject("SELECT issue_api_key(?)", String.class, name)).isInstanceOf(DataIntegrityViolationException.class);
+	}
+
+	@Test
+	void eachAddressHasItsOwnLimit() throws Exception {
+		List<HttpResponse<byte[]>> responses = flood(null, "203.0.113.3", 100);
+		assertThat(countOk(responses)).isBetween(50L, 65L); // 보내는 동안 초당 5개씩 다시 찬다
+		HttpResponse<byte[]> refused = responses.stream().filter(response -> response.statusCode() != 200).findFirst().orElseThrow();
+		assertThat(refused.statusCode()).isEqualTo(429);
+		assertThat(refused.headers().firstValue("Retry-After")).hasValue("1");
+		assertThat(new String(refused.body())).startsWith("{\"error\":\"TOO_MANY_REQUESTS\"");
+		assertThat(metrics.get("roadstream.api.limited.addresses").gauge().value()).isGreaterThanOrEqualTo(1);
+
+		assertThat(sendAs(null, "203.0.113.4", LATEST).statusCode()).as("다른 주소는 그대로다").isEqualTo(200);
+		assertThat(sendAs(key, "203.0.113.3", LATEST).statusCode()).as("키로 부르면 주소의 한도를 쓰지 않는다").isEqualTo(200);
+	}
+
+	@Test
+	void keyHasAHigherLimitWhereverItIsUsed() throws Exception {
+		String mine = issue("busy");
+		List<HttpResponse<byte[]>> responses = new ArrayList<>(flood(mine, "203.0.113.5", 100));
+		responses.addAll(flood(mine, "203.0.113.6", 200));
+		assertThat(countOk(responses)).isBetween(100L, 299L);
+		assertThat(accessCount("busy", "limited")).isPositive();
+	}
+
+	@Test
+	void guessingKeysIsLimitedByAddress() throws Exception {
+		assertThat(flood("rs_guess", "203.0.113.7", 100)).extracting(HttpResponse::statusCode).contains(401, 429).doesNotContain(200);
+	}
+
+	@Test
+	void keysKeepWorkingWhilePostgresIsDown() throws Exception {
+		whilePaused(postgres, () -> {
+			for (int i = 0; i < 8; i++) { // 그동안 목록 새로 읽기가 적어도 한 번은 실패한다
+				assertThat(send(LATEST).statusCode()).isEqualTo(200);
+				Thread.sleep(1_000);
+			}
+			assertThat(sendAs("rs_wrong", "203.0.113.8", LATEST).statusCode()).isEqualTo(401);
+			moveClockTo("2030-01-01T00:10:00Z"); // 최신 속도를 새로 읽는 일은 멈추지 않는다
+			assertThat(keysLoadedAt()).isLessThan(Instant.parse("2030-01-01T00:10:00Z").getEpochSecond());
+		});
+		await().atMost(Duration.ofSeconds(15)).until(() -> keysLoadedAt() == Instant.parse("2030-01-01T00:10:00Z").getEpochSecond());
+	}
+
+	private String issue(String name) {
+		String issued = jdbc.queryForObject("SELECT issue_api_key(?)", String.class, name);
+		await().atMost(Duration.ofSeconds(5)).until(() -> sendAs(issued, "203.0.113.9", "/api/v1/links").statusCode() == 200);
+		return issued;
+	}
+
+	/** 한꺼번에 보내고 모두 받는다. */
+	private List<HttpResponse<byte[]>> flood(String apiKey, String address, int calls) {
+		HttpClient client = HttpClient.newHttpClient();
+		List<CompletableFuture<HttpResponse<byte[]>>> sent = IntStream.range(0, calls)
+				.mapToObj(i -> client.sendAsync(request(apiKey, address, LATEST).build(), HttpResponse.BodyHandlers.ofByteArray())).toList();
+		return sent.stream().map(CompletableFuture::join).toList();
+	}
+
+	private static long countOk(List<HttpResponse<byte[]>> responses) {
+		return responses.stream().filter(response -> response.statusCode() == 200).count();
+	}
+
+	private double accessCount(String client, String result) {
+		return metrics.get("roadstream.api.access").tags("client", client, "result", result).counter().count();
+	}
+
+	private double keysLoadedAt() {
+		return metrics.get("roadstream.api.keys.loaded").gauge().value();
+	}
+
 	private double redisUp() {
 		return metrics.get("roadstream.api.redis.up").gauge().value();
 	}
@@ -236,7 +353,7 @@ class ApiIntegrationTest {
 	}
 
 	private long refreshes() {
-		Timer refreshes = metrics.find("tasks.scheduled.execution").timer();
+		Timer refreshes = metrics.find("tasks.scheduled.execution").tag("code.function", "refresh").timer();
 		return refreshes == null ? 0 : refreshes.count();
 	}
 
@@ -262,10 +379,21 @@ class ApiIntegrationTest {
 	}
 
 	private HttpResponse<byte[]> send(String path, String... headers) throws Exception {
-		HttpRequest.Builder request = HttpRequest.newBuilder(URI.create("http://localhost:" + port + path)).timeout(Duration.ofSeconds(20));
+		HttpRequest.Builder request = request(key, "203.0.113.9", path);
 		if (headers.length > 0) {
 			request.headers(headers);
 		}
 		return HttpClient.newHttpClient().send(request.build(), HttpResponse.BodyHandlers.ofByteArray());
+	}
+
+	/** nginx 처럼 접속 주소를 적어 보낸다. 키가 null 이면 키 없이. */
+	private HttpResponse<byte[]> sendAs(String apiKey, String address, String path) throws Exception {
+		return HttpClient.newHttpClient().send(request(apiKey, address, path).build(), HttpResponse.BodyHandlers.ofByteArray());
+	}
+
+	private HttpRequest.Builder request(String apiKey, String address, String path) {
+		HttpRequest.Builder request = HttpRequest.newBuilder(URI.create("http://localhost:" + port + path)).timeout(Duration.ofSeconds(20))
+				.header("X-Forwarded-For", address);
+		return apiKey == null ? request : request.header("X-Api-Key", apiKey);
 	}
 }

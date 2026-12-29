@@ -18,9 +18,20 @@ spring:
       port: ${REDIS_PORT:6380}
       connect-timeout: 2s
       timeout: 2s
+  task:
+    scheduling:
+      pool:
+        # 스레드가 하나면, 멈춘 PostgreSQL 을 기다리는 동안 최신 속도를 새로 읽는 일까지 멈춘다
+        size: 3
 
 server:
   port: 8084
+  request:
+    header:
+      forwarded:
+        # 앞의 nginx 가 X-Forwarded-For 에 적어 준 주소를 접속 주소로 본다. 없으면 모두가 nginx 의 주소 하나로 보여 한도를 나눠 쓴다.
+        # 이 포트에 바로 붙으면 주소를 속일 수 있으므로, 밖에는 nginx 만 연다 (ADR 0035)
+        strategy: web-server
   shutdown: graceful
   compression:
     enabled: true
@@ -35,6 +46,19 @@ roadstream:
   api:
     # 최신 구간을 Redis 에서 읽어 응답을 미리 만들어 두는 간격
     refresh-interval: 1s
+    access:
+      # API 키 목록을 다시 읽는 간격. 없앤 키는 이만큼 뒤부터 막힌다
+      key-refresh-interval: 5s
+      # 키 없이 부를 때, 접속 주소마다. 지도 한 명이 30초에 한 번 부르므로 한 주소에서 150명이 함께 볼 수 있다
+      anonymous:
+        per-second: 5
+        burst: 50
+      # 키로 부를 때, 키마다
+      keyed:
+        per-second: 50
+        burst: 100
+      # 기억하는 접속 주소의 수. 넘으면 새로 온 주소끼리 한도 하나를 나눠 쓴다
+      max-clients: 100000
 
 management:
   endpoints:
