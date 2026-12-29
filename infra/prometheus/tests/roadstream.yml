@@ -230,3 +230,36 @@ tests:
               summary: roadstream-aggregator 가 처리하지 못한 점이 90850개다
               description: 멈췄으면 다시 띄운다. 떠 있는데도 늘면 들어오는 양이 처리할 수 있는 양을 넘은 것이다.
       - {eval_time: 450s, alertname: 처리가 밀림, exp_alerts: []}
+
+  # ── 이력 표 관리 실패 ────────────────────────────────────────────────────────────────────────
+  - name: 다음 달 표가 있으면 달이 바뀌어도 울리지 않고, 만들지 못한 채 25일 아래로 내려가면 울린다
+    interval: 1m
+    start_timestamp: "2027-01-31T14:30:00Z" # 한국 시각 1월 31일 23:30. 표는 2월 말까지 있다
+    input_series:
+      - series: roadstream_history_ready_until_seconds{job="aggregator"}
+        values: 1803826800x4500 # 2027-03-01T00:00+09:00
+    alert_rule_test:
+      - {eval_time: 72h, alertname: 이력 표 관리 실패, exp_alerts: []}
+      - eval_time: 73h
+        alertname: 이력 표 관리 실패
+        exp_alerts:
+          - exp_labels: {kind: 원인, job: aggregator, reason: 다음 달 없음}
+            exp_annotations:
+              summary: 이력을 저장할 표가 25일 치만 남았다
+              description: 그 뒤로는 이력을 저장하지 못할 수 있다. docker logs roadstream-aggregator 에서 표를 만들지 못한 이유를 본다.
+
+  - name: 지난 달을 한두 번 지우지 못한 것에는 울리지 않고, 3시간 넘게 남아 있으면 울린다
+    interval: 1m
+    input_series:
+      - series: roadstream_history_expired_months{job="aggregator"}
+        values: 0x30 1x119 0x60 1x240 # 31분부터 2시간, 211분부터 4시간
+    alert_rule_test:
+      - {eval_time: 150m, alertname: 이력 표 관리 실패, exp_alerts: []}
+      - {eval_time: 390m, alertname: 이력 표 관리 실패, exp_alerts: []}
+      - eval_time: 393m
+        alertname: 이력 표 관리 실패
+        exp_alerts:
+          - exp_labels: {kind: 원인, job: aggregator, reason: 지난 달 남음}
+            exp_annotations:
+              summary: 보존 기간이 지난 이력 1달 치를 지우지 못하고 있다
+              description: 이력 표를 오래 붙잡고 있는 접속이 있는지 본다. 급하지 않지만 디스크가 계속 찬다.
