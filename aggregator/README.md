@@ -1,6 +1,7 @@
 # aggregator — 링크별 5분 대표속도
 
 매칭된 점을 도로 링크별로 모아 5분 대표속도를 내고, 최신 값은 Redis 에, 이력은 PostgreSQL 에 저장한다.
+이력은 달마다 나눈 표에 13개월 보관하고, 다음 달 표를 만들고 지난 달을 지우는 일도 집계가 한다.
 구간이 끝나고 60초 뒤에 공개하며, 그 뒤에 온 점은 더해서 고친 값을 다시 공개한다.
 도로 위의 차 가운데 일부만 GPS 를 보낼 때는(`PROBE_SHARE`), 점이 적은 구간이 신호에 서 있던 시간을 앞 30분에서 빌려 값을 낸다.
 
@@ -13,7 +14,7 @@ Kafka gps.matched.v1 ──▶ aggregator (Kafka Streams) ──▶ Kafka link.s
 설계 결정: [0018 대표속도](../docs/decisions/0018-representative-speed.md) · [0019 공개 시점](../docs/decisions/0019-when-to-publish.md) ·
 [0020 다시 나누기와 전달 보장](../docs/decisions/0020-rekey-and-delivery.md) · [0021 저장소](../docs/decisions/0021-speed-stores.md) ·
 [0026 표본이 적은 링크](../docs/decisions/0026-borrow-stopped-time.md) · [0027 GPS 를 보내는 차의 비율](../docs/decisions/0027-probe-share.md) ·
-[0028 뒤 구간 다시 내기](../docs/decisions/0028-republish-later-windows.md)
+[0028 뒤 구간 다시 내기](../docs/decisions/0028-republish-later-windows.md) · [0034 이력 보존](../docs/decisions/0034-monthly-history.md)
 
 기술: Java 17, Spring Boot 4.2 (spring-kafka, Spring Data Redis, Spring JDBC, Actuator, Micrometer/Prometheus), Kafka Streams 4.4,
 Gradle Kotlin DSL.
@@ -27,6 +28,8 @@ Gradle Kotlin DSL.
 docker exec roadstream-kafka /opt/kafka/bin/kafka-console-consumer.sh --bootstrap-server localhost:9092 --topic link.speed.5m.v1 --from-beginning --isolation-level read_committed --max-messages 5
 # 이력: 구간마다 값이 나온 링크 수 (시각은 UTC 로 나온다)
 docker exec roadstream-postgres psql -U roadstream -c "SELECT window_start, count(*) AS links, sum(point_count) AS points FROM link_speed_5m GROUP BY 1 ORDER BY 1 DESC LIMIT 12"
+# 이력: 달마다의 표와 크기
+docker exec roadstream-postgres psql -U roadstream -c "SELECT inhrelid::regclass AS month, pg_size_pretty(pg_total_relation_size(inhrelid)) AS size FROM pg_inherits WHERE inhparent = 'link_speed_5m'::regclass ORDER BY 1"
 # 최신: Redis 에 있는 구간
 docker exec roadstream-redis redis-cli --scan --pattern "speed:5m:*"
 ```
@@ -94,6 +97,7 @@ docker run --rm -v "${PWD}:/repo:ro" -v roadstream-gradle:/root/.gradle -v /var/
 | `SpeedTopologyTest` | 처리 흐름 전체: 공개 시점, 늦은 점, 앞 구간이 바뀌면 뒤 구간도 다시 내기, 시계가 빠른 단말, 차가 끊긴 밤, 밀린 점 따라잡기, 읽을 수 없는 메시지 | 불필요 |
 | `StreamHealthIndicatorTest` | 집계가 실제로 돌고 있을 때만 준비됐다고 답하는지 | 불필요 |
 | `TruthTest`, `SpeedFormulaTest`, `JamOnsetTest` | 정확도 평가 도구 자체 | 불필요 |
+| `HistoryMonthsTest` | 실제 PostGIS 로 달과 해가 바뀔 때, 표가 없거나 이미 지운 달의 값, 지난 달 지우기, 시계가 틀렸을 때, 나누기 전의 표 옮기기 | 필요 |
 | `AggregatorIntegrationTest` | 실제 Kafka·Redis·PostGIS 로 재시작 전후 값이 같은지, PostgreSQL 이 멈췄다 돌아와도 빠짐없는지 | 필요 |
 
 ## 처리량과 재시작 시험
@@ -127,6 +131,9 @@ docker compose --env-file .env -f infra/docker-compose.yml -f aggregator/loadtes
 | `roadstream_aggregate_published_total{correction}` | 공개한 값. `correction="true"` 는 이 구간이나 앞 구간에 늦은 점이 더해져 고친 값 |
 | `roadstream_aggregate_publish_delay_ms` | 구간이 끝나고 처음 공개할 때까지 걸린 시간 (p50, p99) |
 | `roadstream_aggregate_windows` | 합계를 들고 있는 링크×구간 수 |
+| `roadstream_history_ready_until_seconds` | 이때까지의 값을 저장할 표가 있다 |
+| `roadstream_history_expired_months` | 보존 기간이 지났는데 지우지 못한 달의 수 |
+| `roadstream_history_skipped_total` | 보존 기간을 벗어나 저장하지 않은 값 |
 | `spring_kafka_listener_seconds_count{name=~"(redis\|postgres)-writer-0",result="failure"}` | 저장소에 쓰지 못한 횟수. 저장소가 멈춰 있는 동안 10초쯤마다 늘어난다 |
 
 저장소에 아직 쓰지 못한 값의 수는 소비자 그룹 `roadstream-speed-redis`, `roadstream-speed-postgres` 의 LAG 으로 본다(Kafka UI 의 Consumers).
@@ -145,15 +152,18 @@ docker compose --env-file .env -f infra/docker-compose.yml -f aggregator/loadtes
 | `PROBE_SHARE` (환경변수) | 1.0 | 도로 위의 차 가운데 GPS 를 보내는 차의 비율 (0 초과 1 이하). 1이면 잰 값 그대로 공개한다. 1보다 작으면 점이 적은 구간의 값을 앞 30분에서 빌려 낸다. 전체를 띄울 때는 저장소 루트의 `.env` 에 `PROBE_SHARE=0.1` 처럼 적는다 |
 | `roadstream.aggregator.publish-delay` | 60s | 구간이 끝나고 공개하기까지 기다리는 시간 |
 | `roadstream.aggregator.correction-limit` | 1h | 늦은 점으로 값을 고쳐 주는 한도. 합계는 뒤 구간이 빌려 갈 수 있게 30분 더 들고 있는다 |
+| `roadstream.aggregator.history-months` | 13 | 이력을 이번 달까지 쳐서 몇 달 보관할지. **줄이면 다음에 띄울 때 그만큼 바로 지워지고 되돌릴 수 없다** |
 
-## 검증 상태 (2026-12-24)
+## 검증 상태 (2026-12-29)
 
-- [x] 테스트 65개 통과 (컨테이너 안에서 실행). 통합 테스트는 실제 Kafka 4.4.0, Redis 8, PostGIS 로 돌린다
+- [x] 테스트 75개 통과 (컨테이너 안에서 실행). 통합 테스트는 실제 Kafka 4.4.0, Redis 8, PostGIS 로 돌린다
 - [x] 가상 차량 1,000대가 42분 달리는 동안 집계를 두 번 강제 종료하고 PostgreSQL 을 1분 멈췄지만, 두 저장소의 값 5,628개가 한 번에 계산한
   값과 모두 같음 ([docs/metrics.md](../docs/metrics.md))
 - [x] `PROBE_SHARE=0.1` 로 57분 달리는 동안 집계를 두 번 강제 종료해도, 앞 구간에서 빌려 낸 값까지 8,934개가 한 번에 계산한 값과 모두 같음.
   1이면 이 기능을 넣기 전과 똑같은 값을 냄
 - [x] 5분 구간이 끝나고 70초 뒤 API 에서 보임. 집계가 공개 직전에 죽으면 76초
 - [x] 차량 1만 대가 1초에 한 점씩 보내도 밀리지 않고 CPU 2개의 8% 만 쓴다. 쌓인 점은 초당 20만 건 소화한다
+- [x] 12월 31일 밤부터 1월 1일 새벽까지의 값 37,152개를 넣어 두 달의 표에 빠짐없이 들어감. 691만 행짜리 지난 달을 스스로 지움
+- [ ] 실제 시각으로 달이 바뀌는 것은 아직 지켜보지 못했다
 - [ ] 집계를 여러 대로 늘려 돌려 보지 않았다. 지금은 1대로 충분하다
 - [ ] 정확도는 모두 시뮬레이터 데이터 기준이다. 실제 GPS 로는 재 보지 못했다
